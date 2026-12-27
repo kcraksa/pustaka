@@ -1,0 +1,585 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// Semua relasi Restrict: data yang masih dipakai tidak bisa terhapus (BR-05).
+// CHECK constraint tidak didukung Prisma; ada di migrations/0001_init.
+
+enum Status {
+  active
+  archived
+}
+
+enum Team {
+  frontend
+  backend
+  other
+}
+
+enum Access {
+  yes
+  no
+}
+
+enum VersionSource {
+  manual
+  capture
+}
+
+enum VersionState {
+  review
+  current
+  old
+}
+
+enum MarkerShape {
+  area
+  point
+}
+
+enum MarkerKind {
+  section
+  button
+  field
+  other
+}
+
+enum TriggerType {
+  load
+  click
+  type
+  submit
+  interval
+}
+
+enum HttpMethod {
+  GET
+  POST
+  PUT
+  PATCH
+  DELETE
+  HEAD
+  OPTIONS
+}
+
+enum StepType {
+  rule
+  call
+  read
+  write
+  publish
+  external
+}
+
+enum CheckSide {
+  FE
+  BE
+}
+
+model User {
+  id        Int         @id @default(autoincrement())
+  tenantId  String      @map("tenant_id") @db.VarChar(64)
+  objectId  String      @map("object_id") @db.VarChar(64)
+  email     String      @db.VarChar(255)
+  name      String      @db.VarChar(200)
+  team      Team        @default(other)
+  isAdmin   Boolean     @default(false) @map("is_admin")
+  version   Int         @default(1)
+  createdAt DateTime    @default(now()) @map("created_at")
+  editorOf  AppEditor[]
+  tokens    ApiToken[]
+  checks    FlowCheck[]
+  analyses  Analysis[]
+  logs      AuditLog[]
+
+  @@unique([tenantId, objectId])
+  @@map("users")
+}
+
+model App {
+  id             Int         @id @default(autoincrement())
+  code           String      @unique @db.VarChar(50)
+  name           String      @db.VarChar(200)
+  baseUrl        String?     @map("base_url") @db.VarChar(500)
+  repoUrl        String?     @map("repo_url") @db.VarChar(500)
+  status         Status      @default(active)
+  archivedReason String?     @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?   @map("archived_at")
+  version        Int         @default(1)
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at")
+  editors        AppEditor[]
+  tokens         ApiToken[]
+  modules        Module[]
+  roles          AppRole[]
+  flows          Flow[]
+  screens        Screen[]
+  logs           AuditLog[]
+
+  @@map("apps")
+}
+
+model AppEditor {
+  appId  Int  @map("app_id")
+  userId Int  @map("user_id")
+  app    App  @relation(fields: [appId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user   User @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([appId, userId])
+  @@map("app_editors")
+}
+
+model ApiToken {
+  id         Int       @id @default(autoincrement())
+  userId     Int       @map("user_id")
+  appId      Int       @map("app_id")
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  user       User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  app        App       @relation(fields: [appId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("api_tokens")
+}
+
+model Module {
+  id             Int       @id @default(autoincrement())
+  appId          Int       @map("app_id")
+  name           String    @db.VarChar(200)
+  orderNo        Int       @default(0) @map("order_no")
+  status         Status    @default(active)
+  archivedReason String?   @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime? @map("archived_at")
+  version        Int       @default(1)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at")
+  app            App       @relation(fields: [appId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  flows          Flow[]
+
+  @@unique([appId, name])
+  @@map("modules")
+}
+
+model AppRole {
+  id             Int          @id @default(autoincrement())
+  appId          Int          @map("app_id")
+  name           String       @db.VarChar(200)
+  status         Status       @default(active)
+  archivedReason String?      @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?    @map("archived_at")
+  version        Int          @default(1)
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at")
+  app            App          @relation(fields: [appId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  flows          FlowRole[]
+  markers        MarkerRole[]
+
+  @@unique([appId, name])
+  @@map("app_roles")
+}
+
+model Flow {
+  id             Int         @id @default(autoincrement())
+  appId          Int         @map("app_id")
+  moduleId       Int?        @map("module_id")
+  name           String      @db.VarChar(200)
+  goal           String?     @db.VarChar(1000)
+  startCondition String?     @map("start_condition") @db.VarChar(500)
+  endCondition   String?     @map("end_condition") @db.VarChar(500)
+  feCheckedAt    DateTime?   @map("fe_checked_at")
+  feStale        Boolean     @default(false) @map("fe_stale")
+  beCheckedAt    DateTime?   @map("be_checked_at")
+  beStale        Boolean     @default(false) @map("be_stale")
+  status         Status      @default(active)
+  archivedReason String?     @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?   @map("archived_at")
+  version        Int         @default(1)
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at")
+  app            App         @relation(fields: [appId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  module         Module?     @relation(fields: [moduleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  roles          FlowRole[]
+  steps          FlowStep[]
+  checks         FlowCheck[]
+
+  @@map("flows")
+}
+
+model FlowRole {
+  flowId    Int     @map("flow_id")
+  appRoleId Int     @map("app_role_id")
+  access    Access
+  flow      Flow    @relation(fields: [flowId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role      AppRole @relation(fields: [appRoleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([flowId, appRoleId])
+  @@map("flow_roles")
+}
+
+model FlowStep {
+  id       Int              @id @default(autoincrement())
+  flowId   Int              @map("flow_id")
+  seq      Int              @db.SmallInt
+  screenId Int              @map("screen_id")
+  label    String?          @db.VarChar(200)
+  flow     Flow             @relation(fields: [flowId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  screen   Screen           @relation(fields: [screenId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  markers  FlowStepMarker[]
+  branches FlowBranch[]     @relation("from")
+  incoming FlowBranch[]     @relation("to")
+
+  @@map("flow_steps")
+}
+
+model FlowStepMarker {
+  flowStepId Int      @map("flow_step_id")
+  markerId   Int      @map("marker_id")
+  seq        Int      @db.SmallInt
+  step       FlowStep @relation(fields: [flowStepId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  marker     Marker   @relation(fields: [markerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([flowStepId, markerId])
+  @@map("flow_step_markers")
+}
+
+model FlowBranch {
+  id            Int       @id @default(autoincrement())
+  fromStepId    Int       @map("from_step_id")
+  conditionText String    @map("condition_text") @db.VarChar(500)
+  toStepId      Int?      @map("to_step_id")
+  resultText    String?   @map("result_text") @db.VarChar(500)
+  from          FlowStep  @relation("from", fields: [fromStepId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  to            FlowStep? @relation("to", fields: [toStepId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("flow_branches")
+}
+
+model Screen {
+  id             Int             @id @default(autoincrement())
+  appId          Int             @map("app_id")
+  name           String          @db.VarChar(200)
+  route          String          @db.VarChar(500)
+  status         Status          @default(active)
+  archivedReason String?         @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?       @map("archived_at")
+  version        Int             @default(1)
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at")
+  app            App             @relation(fields: [appId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  versions       ScreenVersion[]
+  markers        Marker[]
+  steps          FlowStep[]
+
+  @@unique([appId, route])
+  @@map("screens")
+}
+
+model ScreenVersion {
+  id        Int              @id @default(autoincrement())
+  screenId  Int              @map("screen_id")
+  versionNo Int              @map("version_no")
+  imageKey  String           @map("image_key") @db.VarChar(100)
+  width     Int
+  height    Int
+  source    VersionSource
+  state     VersionState
+  createdAt DateTime         @default(now()) @map("created_at")
+  screen    Screen           @relation(fields: [screenId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  positions MarkerPosition[]
+
+  @@unique([screenId, versionNo])
+  @@map("screen_versions")
+}
+
+model Marker {
+  id             Int              @id @default(autoincrement())
+  screenId       Int              @map("screen_id")
+  shape          MarkerShape
+  kind           MarkerKind
+  label          String           @db.VarChar(200)
+  description    String?          @db.VarChar(1000)
+  testId         String?          @map("test_id") @db.VarChar(200)
+  matchText      String?          @map("match_text") @db.VarChar(200)
+  matchName      String?          @map("match_name") @db.VarChar(200)
+  status         Status           @default(active)
+  archivedReason String?          @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?        @map("archived_at")
+  version        Int              @default(1)
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at")
+  screen         Screen           @relation(fields: [screenId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  positions      MarkerPosition[]
+  roles          MarkerRole[]
+  field          MarkerField?
+  usages         ApiUsage[]
+  steps          FlowStepMarker[]
+
+  @@map("markers")
+}
+
+model MarkerPosition {
+  markerId        Int           @map("marker_id")
+  screenVersionId Int           @map("screen_version_id")
+  x               Float
+  y               Float
+  w               Float         @default(0)
+  h               Float         @default(0)
+  notFound        Boolean       @default(false) @map("not_found")
+  marker          Marker        @relation(fields: [markerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  screenVersion   ScreenVersion @relation(fields: [screenVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([markerId, screenVersionId])
+  @@map("marker_positions")
+}
+
+model MarkerRole {
+  markerId  Int     @map("marker_id")
+  appRoleId Int     @map("app_role_id")
+  access    Access
+  marker    Marker  @relation(fields: [markerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  role      AppRole @relation(fields: [appRoleId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([markerId, appRoleId])
+  @@map("marker_roles")
+}
+
+model MarkerField {
+  markerId       Int       @id @map("marker_id")
+  validationText String?   @map("validation_text") @db.VarChar(1000)
+  requestName    String?   @map("request_name") @db.VarChar(200)
+  columnId       Int?      @map("column_id")
+  marker         Marker    @relation(fields: [markerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  column         DbColumn? @relation(fields: [columnId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("marker_fields")
+}
+
+model ApiUsage {
+  id          Int         @id @default(autoincrement())
+  markerId    Int         @map("marker_id")
+  endpointId  Int         @map("endpoint_id")
+  triggerType TriggerType @map("trigger_type")
+  seq         Int         @db.SmallInt
+  marker      Marker      @relation(fields: [markerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  endpoint    Endpoint    @relation(fields: [endpointId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("api_usages")
+}
+
+model Service {
+  id             Int             @id @default(autoincrement())
+  code           String          @unique @db.VarChar(100)
+  label          String          @db.VarChar(200)
+  ownerTeam      String?         @map("owner_team") @db.VarChar(200)
+  repoUrl        String?         @map("repo_url") @db.VarChar(500)
+  status         Status          @default(active)
+  archivedReason String?         @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?       @map("archived_at")
+  version        Int             @default(1)
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at")
+  endpoints      Endpoint[]
+  tables         DbTable[]
+  events         Event[]
+  consumers      EventConsumer[]
+
+  @@map("services")
+}
+
+model Endpoint {
+  id              Int             @id @default(autoincrement())
+  serviceId       Int             @map("service_id")
+  label           String          @db.VarChar(200)
+  method          HttpMethod
+  path            String          @db.VarChar(500)
+  pathKey         String          @map("path_key") @db.VarChar(500)
+  gatewayPath     String?         @map("gateway_path") @db.VarChar(500)
+  gatewayKey      String?         @map("gateway_key") @db.VarChar(500)
+  request         String?         @db.MediumText
+  response        String?         @db.MediumText
+  missingInImport Boolean         @default(false) @map("missing_in_import")
+  status          Status          @default(active)
+  archivedReason  String?         @map("archived_reason") @db.VarChar(500)
+  archivedAt      DateTime?       @map("archived_at")
+  version         Int             @default(1)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at")
+  service         Service         @relation(fields: [serviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  errors          EndpointError[]
+  usages          ApiUsage[]
+  steps           TraceStep[]     @relation("owner")
+  calledBy        TraceStep[]     @relation("target")
+
+  @@unique([serviceId, method, pathKey])
+  @@map("endpoints")
+}
+
+model EndpointError {
+  id         Int      @id @default(autoincrement())
+  endpointId Int      @map("endpoint_id")
+  httpStatus Int      @map("http_status") @db.SmallInt
+  meaning    String   @db.VarChar(500)
+  userSees   String?  @map("user_sees") @db.VarChar(500)
+  endpoint   Endpoint @relation(fields: [endpointId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("endpoint_errors")
+}
+
+model DbTable {
+  id             Int         @id @default(autoincrement())
+  serviceId      Int         @map("service_id")
+  name           String      @db.VarChar(200)
+  label          String      @db.VarChar(200)
+  status         Status      @default(active)
+  archivedReason String?     @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?   @map("archived_at")
+  version        Int         @default(1)
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at")
+  service        Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  columns        DbColumn[]
+  steps          TraceStep[]
+
+  @@unique([serviceId, name])
+  @@map("db_tables")
+}
+
+model DbColumn {
+  id             Int               @id @default(autoincrement())
+  tableId        Int               @map("table_id")
+  name           String            @db.VarChar(200)
+  label          String            @db.VarChar(200)
+  status         Status            @default(active)
+  archivedReason String?           @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?         @map("archived_at")
+  version        Int               @default(1)
+  updatedAt      DateTime          @default(now()) @updatedAt @map("updated_at")
+  table          DbTable           @relation(fields: [tableId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  steps          TraceStepColumn[]
+  fields         MarkerField[]
+
+  @@unique([tableId, name])
+  @@map("db_columns")
+}
+
+model Event {
+  id                Int             @id @default(autoincrement())
+  producerServiceId Int             @map("producer_service_id")
+  name              String          @unique @db.VarChar(200)
+  label             String          @db.VarChar(200)
+  topic             String?         @db.VarChar(200)
+  payload           String?         @db.Text
+  status            Status          @default(active)
+  archivedReason    String?         @map("archived_reason") @db.VarChar(500)
+  archivedAt        DateTime?       @map("archived_at")
+  version           Int             @default(1)
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at")
+  producer          Service         @relation(fields: [producerServiceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consumers         EventConsumer[]
+  steps             TraceStep[]
+
+  @@map("events")
+}
+
+model EventConsumer {
+  id             Int         @id @default(autoincrement())
+  eventId        Int         @map("event_id")
+  serviceId      Int         @map("service_id")
+  subscription   String      @db.VarChar(200)
+  status         Status      @default(active)
+  archivedReason String?     @map("archived_reason") @db.VarChar(500)
+  archivedAt     DateTime?   @map("archived_at")
+  version        Int         @default(1)
+  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at")
+  event          Event       @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  service        Service     @relation(fields: [serviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  steps          TraceStep[]
+
+  @@unique([eventId, serviceId, subscription])
+  @@map("event_consumers")
+}
+
+model TraceStep {
+  id               Int               @id @default(autoincrement())
+  endpointId       Int?              @map("endpoint_id")
+  consumerId       Int?              @map("consumer_id")
+  seq              Int               @db.SmallInt
+  type             StepType
+  description      String            @db.VarChar(500)
+  targetEndpointId Int?              @map("target_endpoint_id")
+  targetTableId    Int?              @map("target_table_id")
+  targetEventId    Int?              @map("target_event_id")
+  isAsync          Boolean           @default(false) @map("is_async")
+  onFailure        String?           @map("on_failure") @db.VarChar(500)
+  endpoint         Endpoint?         @relation("owner", fields: [endpointId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  consumer         EventConsumer?    @relation(fields: [consumerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  targetEndpoint   Endpoint?         @relation("target", fields: [targetEndpointId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  targetTable      DbTable?          @relation(fields: [targetTableId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  targetEvent      Event?            @relation(fields: [targetEventId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  columns          TraceStepColumn[]
+
+  @@map("trace_steps")
+}
+
+model TraceStepColumn {
+  traceStepId Int       @map("trace_step_id")
+  columnId    Int       @map("column_id")
+  step        TraceStep @relation(fields: [traceStepId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  column      DbColumn  @relation(fields: [columnId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([traceStepId, columnId])
+  @@map("trace_step_columns")
+}
+
+model FlowCheck {
+  id        Int       @id @default(autoincrement())
+  flowId    Int       @map("flow_id")
+  side      CheckSide
+  checkedBy Int       @map("checked_by")
+  checkedAt DateTime  @default(now()) @map("checked_at")
+  source    String    @db.VarChar(500)
+  note      String?   @db.VarChar(1000)
+  flow      Flow      @relation(fields: [flowId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user      User      @relation(fields: [checkedBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("flow_checks")
+}
+
+model Analysis {
+  id             Int            @id @default(autoincrement())
+  title          String         @db.VarChar(200)
+  note           String?        @db.Text
+  resultSnapshot Json           @map("result_snapshot")
+  createdBy      Int            @map("created_by")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  user           User           @relation(fields: [createdBy], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  items          AnalysisItem[]
+
+  @@map("analyses")
+}
+
+model AnalysisItem {
+  id         Int      @id @default(autoincrement())
+  analysisId Int      @map("analysis_id")
+  entity     String   @db.VarChar(30)
+  entityId   Int      @map("entity_id")
+  changeType String   @map("change_type") @db.VarChar(100)
+  note       String?  @db.VarChar(500)
+  analysis   Analysis @relation(fields: [analysisId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("analysis_items")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  appId     Int?     @map("app_id")
+  entity    String   @db.VarChar(30)
+  entityId  Int      @map("entity_id")
+  action    String   @db.VarChar(30)
+  before    Json?
+  after     Json?
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  app       App?     @relation(fields: [appId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

@@ -1,0 +1,73 @@
+# Ganti semua nilai GANTI_*. Secret `kamus-engineer` (DATABASE_URL, AUTH_SECRET, ENTRA_CLIENT_SECRET)
+# dibuat di luar repo, misalnya dari Azure Key Vault.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kamus-engineer
+  annotations:
+    azure.workload.identity/client-id: GANTI_IDENTITY_CLIENT_ID # butuh role Storage Blob Data Contributor di container
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kamus-engineer
+data:
+  AUTH_URL: https://GANTI_HOST
+  ENTRA_TENANT_ID: GANTI_TENANT_ID
+  ENTRA_CLIENT_ID: GANTI_CLIENT_ID
+  ADMIN_OIDS: GANTI_OID_ADMIN_PERTAMA
+  ACCESS_CONTACT: GANTI_KONTAK
+  AZURE_STORAGE_ACCOUNT: GANTI_STORAGE_ACCOUNT
+  AZURE_STORAGE_CONTAINER: screenshots
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kamus-engineer
+spec:
+  replicas: 2
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: kamus-engineer }
+  template:
+    metadata:
+      labels: { app: kamus-engineer, azure.workload.identity/use: "true" }
+    spec:
+      serviceAccountName: kamus-engineer
+      securityContext: { runAsNonRoot: true, runAsUser: 1000 }
+      containers:
+        - name: app
+          image: GANTI_REGISTRY/kamus-engineer:GANTI_TAG
+          ports: [{ containerPort: 3000 }]
+          envFrom:
+            - configMapRef: { name: kamus-engineer }
+            - secretRef: { name: kamus-engineer }
+          readinessProbe: { httpGet: { path: /readyz, port: 3000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: /healthz, port: 3000 }, initialDelaySeconds: 15, periodSeconds: 20, timeoutSeconds: 3 }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kamus-engineer
+spec:
+  selector: { app: kamus-engineer }
+  ports: [{ port: 80, targetPort: 3000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kamus-engineer
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 12m # screenshot sampai 10 MB
+spec:
+  ingressClassName: GANTI_INGRESS_INTERNAL
+  tls: [{ hosts: [GANTI_HOST], secretName: kamus-engineer-tls }]
+  rules:
+    - host: GANTI_HOST
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: kamus-engineer, port: { number: 80 } } } }]

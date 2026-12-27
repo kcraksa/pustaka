@@ -1,0 +1,17 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: kamus
+      MYSQL_USER: kamus
+      MYSQL_PASSWORD: kamus
+    command: --character-set-server=utf8mb4
+    ports: ["127.0.0.1:3317:3306"]
+    healthcheck: # lewat TCP: server sementara saat inisialisasi belum membuka port
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 3s
+      retries: 40
+    volumes: ["db:/var/lib/mysql"]
+volumes:
+  db:

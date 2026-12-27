@@ -1,0 +1,463 @@
+import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
+import { promisify } from 'node:util'
+import { expect, test, type Page } from '@playwright/test'
+import { PrismaClient } from '@prisma/client'
+import { fakeScreen, seed } from '../../prisma/seed'
+
+const db = new PrismaClient()
+test.beforeAll(seed)
+test.afterAll(() => db.$disconnect())
+// Klik sebelum React menghidupkan tombolnya akan hilang; tunggu dulu setiap kali membuka halaman.
+test.beforeEach(({ page }) => {
+  const goto = page.goto.bind(page)
+  page.goto = async (...a) => {
+    const r = await goto(...a)
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].every((b) => Object.keys(b).some((k) => k.startsWith('__reactProps'))))
+    return r
+  }
+})
+
+const login = async (page: Page, name: string) => {
+  await page.goto('/login')
+  await page.locator('select[name=userId]').selectOption({ label: name })
+  await page.getByRole('button', { name: 'Sign in as' }).click()
+  await expect(page.locator('header').getByText(name, { exact: true }).first()).toBeVisible()
+}
+const endpoint = (method: 'GET' | 'POST', path: string) => db.endpoint.findFirstOrThrow({ where: { method, path } })
+const screen = (route: string) => db.screen.findFirstOrThrow({ where: { route } })
+const flow = (name: string) => db.flow.findFirstOrThrow({ where: { name } })
+const choose = async (page: Page, label: string, text: string) => {
+  await page.getByRole('combobox', { name: label, exact: true }).last().fill(text) // .last(): dialog ada di akhir dokumen
+  await page.getByRole('listbox').getByRole('option').filter({ hasText: text }).first().click()
+}
+
+test('halaman dan API tertutup tanpa login; gambar juga', async ({ page, request }) => {
+  await page.goto('/flows')
+  await expect(page).toHaveURL(/\/login/)
+  for (const u of ['/api/flows', '/api/coverage', '/api/export/search/x?q=a']) expect((await request.get(u)).status()).toBe(401)
+  expect((await request.get(`/api/screen-versions/${(await db.screenVersion.findFirstOrThrow()).id}/image`)).status()).toBe(401)
+})
+
+test('UAT-01: /orders menemukan turunannya, bukan /orders-report', async ({ page }) => {
+  await login(page, 'Viewer Contoh')
+  await page.getByRole('searchbox').fill('/orders')
+  await page.getByRole('searchbox').press('Enter')
+  const heads = page.locator('main h2')
+  await expect(heads.filter({ hasText: 'GET /orders/:id' })).toBeVisible()
+  await expect(heads.filter({ hasText: /POST \/orders$/ })).toBeVisible()
+  await expect(page.getByText('/orders-report')).toHaveCount(0)
+  await expect(page.getByText(/3 of 6 pages checked/)).toBeVisible()
+})
+
+test('UAT-02: pemakai dari layar dan service lain', async ({ page }) => {
+  await login(page, 'Viewer Contoh')
+  await page.goto(`/endpoints/${(await endpoint('GET', '/units/:id/stock')).id}`)
+  await expect(page.getByRole('link', { name: 'Form order › Pilih unit' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'POST /orders' })).toContainText('Service · order-service')
+})
+
+test('UAT-03: jejak tombol berlanjut ke penerima event, dan alamatnya bisa dibagikan', async ({ page, context }) => {
+  await login(page, 'Viewer Contoh')
+  await page.goto(`/flows/${(await flow('Membuat order')).id}`)
+  await page.getByRole('button', { name: '2. Form order' }).click()
+  // Tanda di gambar bisa dipilih lewat keyboard (NFR-08).
+  await page.locator('.mark[aria-label="4. Simpan"]').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Details: Simpan' })).toBeVisible()
+  const box = page.locator('.node').filter({ hasText: 'invoice-service' })
+  await expect(box).toContainText('Background')
+  await expect(page.locator('.node').filter({ hasText: 'notification-service' })).toContainText('Background')
+  await page.locator('.node.lit').filter({ hasText: 'Send event' }).click()
+  await expect(page.getByText('Order tetap tersimpan. Dicoba lagi 5 kali, lalu masuk dead-letter.')).toBeVisible()
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await expect(other.getByRole('heading', { name: 'Details' })).toBeVisible()
+  await page.getByLabel('View as').selectOption('Supervisor')
+  await expect(page.locator('.mark[aria-label="4. Simpan"]')).toHaveClass(/dim/)
+})
+
+test('UAT-04: dua API saling memanggil', async ({ page }) => {
+  await login(page, 'Editor Backend')
+  const stock = await endpoint('GET', '/units/:id/stock')
+  await page.goto(`/endpoints/${stock.id}`)
+  await page.getByRole('button', { name: 'Edit steps' }).click()
+  await page.getByRole('button', { name: 'Add step' }).click()
+  const row = page.getByRole('group', { name: 'Step 2' })
+  await row.getByLabel('Type of step 2').selectOption('call')
+  await row.getByRole('combobox', { name: 'API to call' }).fill('POST /orders')
+  await page.getByRole('listbox').getByRole('option').filter({ hasText: 'Buat order' }).click()
+  await row.getByLabel('Description').fill('Panggilan balik')
+  await page.getByRole('button', { name: 'Save steps' }).click()
+  await expect(page.locator('.node').filter({ hasText: 'Already shown above' })).toBeVisible()
+  await db.traceStep.deleteMany({ where: { description: 'Panggilan balik' } })
+})
+
+test('UAT-05: ganti screenshot, tanda dan penjelasan tetap; posisi bisa digeser', async ({ page }) => {
+  await login(page, 'Editor Frontend')
+  const s = await screen('/orders/new')
+  await page.goto(`/screens/${s.id}`)
+  await page.getByRole('button', { name: 'Replace screenshot' }).click()
+  await page.getByRole('radio', { name: 'Upload or paste' }).check()
+  await page.locator('input[type=file]').setInputFiles({ name: 'baru.png', mimeType: 'image/png', buffer: await fakeScreen('Form order baru', []) })
+  await page.getByRole('button', { name: 'Upload', exact: true }).click()
+  await expect(page.getByText('Version 2 needs a check')).toBeVisible()
+  const draft = page.locator('.shot.draw')
+  await expect(draft.locator('.mark')).toHaveCount(5)
+  const m = draft.locator('.mark[aria-label="3. Diskon"]')
+  await expect(draft.locator('img')).toHaveJSProperty('complete', true)
+  await m.scrollIntoViewIfNeeded()
+  const b = (await m.boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2 + 30, b.y + b.height / 2 + 20, { steps: 4 })
+  await page.mouse.up()
+  await expect(page.getByLabel('What it does')).toHaveValue('Potongan harga untuk order ini')
+  await page.getByRole('button', { name: 'Save marker' }).click()
+  await page.getByRole('button', { name: 'Use this version' }).click()
+  await expect(page.getByText('Version 2 needs a check')).toHaveCount(0)
+  const pos = await db.markerPosition.findFirstOrThrow({ where: { marker: { label: 'Diskon' }, screenVersion: { state: 'current' } } })
+  expect(pos.x).toBeGreaterThan(6)
+  expect((await db.marker.findFirstOrThrow({ where: { label: 'Diskon' } })).description).toBe('Potongan harga untuk order ini')
+})
+
+test('UAT-06: response berubah, semua flow pemakai perlu dicek', async ({ page }) => {
+  await db.flow.updateMany({ where: { feCheckedAt: { not: null } }, data: { feStale: false, beStale: false } })
+  await login(page, 'Editor Backend')
+  await page.goto(`/endpoints/${(await endpoint('GET', '/orders/:id')).id}`)
+  await page.getByRole('button', { name: 'Edit API' }).click()
+  await page.getByRole('dialog').getByLabel('Response').fill('{ "id": "number", "discount": "number" }')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.goto('/flows')
+  for (const n of ['Membuat order', 'Approval order']) await expect(page.getByRole('row').filter({ hasText: n })).toContainText('Recheck needed')
+})
+
+test('UAT-07 dan 08: API ganda ditawarkan, tabel terpakai tidak bisa diarsipkan', async ({ page }) => {
+  await login(page, 'Admin Contoh')
+  await page.goto('/endpoints')
+  await page.getByRole('button', { name: 'New API' }).click()
+  const d = page.getByRole('dialog')
+  await choose(page, 'Service', 'order-service')
+  await d.getByLabel('Name').fill('Dobel')
+  await d.getByLabel('Method').selectOption('GET')
+  await d.getByLabel(/^Address/).fill('/orders/{id}')
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(d.getByRole('button', { name: /Use the existing one: Ambil satu order/ })).toBeVisible()
+  await page.goto(`/reference/tables/${(await db.dbTable.findFirstOrThrow({ where: { name: 'orders' } })).id}`)
+  await page.getByRole('button', { name: 'Archive' }).click()
+  await d.getByLabel('Reason').fill('coba')
+  await d.getByRole('button', { name: 'Archive' }).click()
+  await expect(d.getByRole('alert')).toContainText('Still used')
+  await expect(d.getByRole('alert')).toContainText('POST /orders')
+})
+
+test('UAT-09 dan 17: server menolak viewer dan editor aplikasi lain', async ({ page }) => {
+  await login(page, 'Viewer Contoh')
+  const svc = await db.service.findFirstOrThrow()
+  expect((await page.request.patch(`/api/services/${svc.id}`, { data: { version: svc.version, label: 'x' } })).status()).toBe(403)
+  await page.goto('/reference')
+  await expect(page.getByRole('button', { name: 'New service' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page).toHaveURL(/\/login/)
+  await login(page, 'Editor Frontend')
+  const other = await screen('/book')
+  expect((await page.request.patch(`/api/screens/${other.id}`, { data: { version: other.version, name: 'x' } })).status()).toBe(403)
+  await page.goto(`/screens/${other.id}`)
+  await expect(page.getByRole('heading', { name: 'Pesan unit' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit markers' })).toHaveCount(0)
+})
+
+test('UAT-10: penyimpan kedua diperingatkan', async ({ page }) => {
+  await login(page, 'Editor Backend')
+  const svc = await db.service.findFirstOrThrow({ where: { code: 'inventory-service' } })
+  await page.goto(`/reference/services/${svc.id}`)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  expect((await page.request.patch(`/api/services/${svc.id}`, { data: { version: svc.version, ownerTeam: 'Tim Pertama' } })).status()).toBe(200)
+  const d = page.getByRole('dialog')
+  await d.getByLabel('Owner team').fill('Tim Kedua')
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(d.getByRole('alert')).toContainText('Someone else changed this')
+  expect((await db.service.findUniqueOrThrow({ where: { id: svc.id } })).ownerTeam).toBe('Tim Pertama')
+})
+
+test('UAT-11, 12, 16: dampak lintas aplikasi, tersimpan, lalu selisihnya ditandai', async ({ page, context }) => {
+  await login(page, 'Viewer Contoh')
+  const back = await db.app.findFirstOrThrow({ where: { code: 'back-office' } })
+  await context.addCookies([{ name: 'app', value: String(back.id), url: 'http://localhost:3211' }])
+  await page.goto('/impact')
+  await choose(page, 'Column', 'orders.discount')
+  await page.getByRole('button', { name: 'Check impact' }).click()
+  const row = (t: string) => page.getByRole('row').filter({ hasText: t })
+  await expect(row('GET /orders/:id').first()).toContainText('Direct')
+  await expect(row('invoice-service receives order.created').first()).toContainText('Indirect')
+  await expect(row('invoice-service receives order.created').first()).toContainText('calls GET /orders/:id')
+  await expect(row('Pesan unit › Pesan sekarang')).toBeVisible() // aplikasi lain tetap tampil
+  await expect(row('Ambil daftar order').first()).toContainText('Maybe')
+  await page.getByLabel('Title').fill('ARB diskon')
+  await page.getByRole('button', { name: 'Save result' }).click()
+  await expect(page.getByRole('heading', { name: 'ARB diskon' })).toBeVisible()
+
+  const consumer = await db.eventConsumer.findFirstOrThrow({ where: { subscription: 'invoice-on-order' } })
+  const call = await db.traceStep.findFirstOrThrow({ where: { consumerId: consumer.id, type: 'call' } })
+  await db.traceStep.delete({ where: { id: call.id } })
+  await page.reload()
+  await expect(page.getByText('The data has changed since this was saved.')).toBeVisible()
+  await expect(row('invoice-service receives order.created').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Check again' }).click()
+  await expect(row('invoice-service receives order.created').first()).toContainText('No longer affected')
+})
+
+test('UAT-13: import OpenAPI menandai, tidak menghapus', async ({ page }) => {
+  await login(page, 'Editor Backend')
+  await page.goto('/endpoints')
+  await page.getByText('Import', { exact: true }).click()
+  await page.getByRole('button', { name: 'Import OpenAPI' }).click()
+  const d = page.getByRole('dialog')
+  await choose(page, 'Service', 'invoice-service')
+  await d.locator('input[type=file]').setInputFiles({ name: 'api.yaml', mimeType: 'text/yaml', buffer: Buffer.from('openapi: 3.0.0\npaths:\n  /invoices/{id}:\n    get: { summary: Satu tagihan, responses: {} }\n') })
+  await d.getByRole('button', { name: 'Preview' }).click()
+  await d.getByRole('group', { name: /Not in the file/ }).getByLabel('Select all').check()
+  await d.getByRole('button', { name: 'Save 2 selected' }).click()
+  await expect(d.getByText('1 APIs added, 0 updated, 1 marked')).toBeVisible()
+  await d.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByRole('row').filter({ hasText: 'Ambil daftar tagihan' })).toContainText('Not in the imported file')
+})
+
+test('UAT-14: perintah capture melabeli elemen yang hilang', async ({ page }) => {
+  const staging = createServer((_, res) => res.setHeader('content-type', 'text/html').end('<body style="margin:0"><div data-testid="start-date" style="position:absolute;left:10%;top:90px;width:200px;height:40px">a</div><button data-testid="save">s</button><div data-testid="unit">u</div><div data-testid="unit-summary">u</div>'))
+  await new Promise<void>((r) => staging.listen(0, '127.0.0.1', r))
+  await login(page, 'Editor Frontend')
+  const s = await screen('/orders/new')
+  const { token } = await (await page.request.post('/api/tokens', { data: { appId: s.appId, days: 1 } })).json()
+  const { stdout } = await promisify(execFile)('npx', ['tsx', 'scripts/capture.ts', '--kamus', 'http://localhost:3211', '--staging', `http://127.0.0.1:${(staging.address() as { port: number }).port}`, '--screens', `${s.id}:/orders/new`, '--channel', 'chrome', '--wait', '0', '--auth', 'tidak-ada.json'], { env: { ...process.env, KAMUS_TOKEN: token } })
+  staging.close()
+  expect(stdout).toContain('4 elements found')
+  await page.goto(`/screens/${s.id}`)
+  await expect(page.getByText('1 not found automatically')).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Markers' }).getByRole('button', { name: /Diskon/ })).toContainText('Not found')
+  // Token capture tidak membuka API lain.
+  expect((await fetch('http://localhost:3211/api/flows', { headers: { Authorization: `Bearer ${token}` } })).status).toBe(401)
+})
+
+test('mengisi flow dari nol, membuat data baru tanpa meninggalkan form', async ({ page }) => {
+  const errors: string[] = []
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('pageerror', (e) => errors.push(String(e)))
+  await login(page, 'Editor Frontend')
+  await page.goto('/flows')
+  await page.getByRole('button', { name: 'New flow' }).click()
+  const d = page.getByRole('dialog')
+  await choose(page, 'App', 'Back office')
+  await d.getByLabel('Flow name').fill('Membatalkan order')
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(page).toHaveURL(/\/edit$/)
+  await page.getByRole('button', { name: 'Add step' }).click()
+  await page.getByRole('combobox', { name: 'Page for step 1' }).click()
+  await page.getByRole('option', { name: '+ New page' }).click()
+  await d.getByLabel('Name', { exact: true }).fill('Batalkan order')
+  await d.getByLabel('Address').fill('/orders/:id/cancel')
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('combobox', { name: 'Page for step 1' })).toHaveValue(/Batalkan order/)
+  await page.getByRole('button', { name: 'Add what-if' }).click()
+  await page.getByLabel('What happens').fill('Order sudah dikirim')
+  await page.getByRole('button', { name: 'Save flow' }).click()
+  await expect(page.getByText('If Order sudah dikirim:')).toBeVisible()
+
+  const s = await screen('/orders/:id/cancel')
+  await page.goto(`/screens/${s.id}`)
+  await page.getByRole('radio', { name: 'Upload or paste' }).check()
+  await page.locator('input[type=file]').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: await fakeScreen('Batalkan', []) })
+  await page.getByRole('button', { name: 'Upload', exact: true }).click()
+  const shot = page.locator('.shot.draw')
+  await expect(shot.locator('img')).toHaveJSProperty('complete', true)
+  const b = (await shot.boundingBox())!
+  await page.mouse.move(b.x + 100, b.y + 100)
+  await page.mouse.down()
+  await page.mouse.move(b.x + 260, b.y + 160, { steps: 4 })
+  await page.mouse.up()
+  await page.getByLabel('Name', { exact: true }).fill('Batalkan')
+  await page.getByRole('button', { name: 'Link an API' }).click()
+  await page.getByRole('combobox', { name: 'API 1', exact: true }).click()
+  await page.getByRole('option', { name: '+ New API' }).click()
+  await choose(page, 'Service', 'order-service')
+  await d.getByLabel('Name').fill('Batalkan order')
+  await d.getByLabel('Method').selectOption('POST')
+  await d.getByLabel(/^Address/).fill('/orders/:id/cancel')
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('combobox', { name: 'API 1', exact: true })).toHaveValue(/Batalkan order · POST/)
+  await page.getByRole('button', { name: 'Save marker' }).click()
+  await expect(page.locator('.mark[aria-label="1. Batalkan"]')).toBeVisible()
+  await expect.poll(() => db.apiUsage.count({ where: { marker: { label: 'Batalkan' } } })).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('mengubah flow dan layarnya tanpa mencari menu', async ({ page }) => {
+  await login(page, 'Editor Frontend')
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Flows' }).click()
+  await page.getByRole('link', { name: 'Edit Membuat order' }).click()
+  await expect(page.getByRole('combobox', { name: 'Page for step 1' })).toBeVisible()
+  await page.getByRole('button', { name: 'Move step 1 down' }).click()
+  await page.getByRole('link', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: '2. Form order' }).click()
+  await page.getByRole('link', { name: 'Edit page' }).click()
+  await expect(page.getByText('Pick a marker to edit it')).toBeVisible()
+  await page.getByRole('link', { name: 'Membuat order' }).first().click()
+  await expect(page).toHaveURL(/\/flows\/\d+/)
+  // Viewer tidak ditawari tombol edit.
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await login(page, 'Viewer Contoh')
+  await page.goto('/flows')
+  await expect(page.getByRole('link', { name: /^Edit/ })).toHaveCount(0)
+})
+
+test('role berbeda di setiap aplikasi, bisa ditambah kapan saja, dan boleh tidak ada', async ({ page }) => {
+  await login(page, 'Admin Contoh')
+  // Aplikasi tanpa role: tidak ada satu pun tampilan role.
+  await page.goto(`/flows/${(await flow('Pesan dari web sampai diproses')).id}`)
+  await page.locator('.mark[aria-label="1. Pesan sekarang"]').click()
+  await expect(page.getByRole('heading', { name: 'Details: Pesan sekarang' })).toBeVisible()
+  await expect(page.locator('dt', { hasText: 'Who' })).toHaveCount(0)
+  // Aplikasi baru dengan role karangan sendiri, beberapa sekaligus.
+  await page.goto('/apps')
+  await page.getByRole('button', { name: 'New app' }).click()
+  const d = page.getByRole('dialog')
+  await d.getByLabel('Name').fill('Aplikasi gudang')
+  await d.getByLabel('Code').fill('gudang')
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('This app has no roles.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Add role' }).fill('Kepala gudang, Checker')
+  await page.getByRole('button', { name: 'Add role' }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Kepala gudang' })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Checker' })).toBeVisible()
+  // Role baru dari dalam form flow, tanpa kehilangan isian.
+  const f = await flow('Melihat tagihan')
+  await page.goto(`/flows/${f.id}/edit`)
+  await page.getByText('More details').click()
+  await page.getByLabel(/Goal/).fill('Isian yang belum disimpan')
+  await page.getByRole('textbox', { name: 'Add role' }).fill('Kasir')
+  await page.getByRole('textbox', { name: 'Add role' }).press('Enter')
+  await page.getByRole('radiogroup', { name: 'Kasir' }).getByLabel('Yes', { exact: true }).check()
+  await expect(page.getByLabel(/Goal/)).toHaveValue('Isian yang belum disimpan')
+  await page.getByRole('button', { name: 'Save flow' }).click()
+  await expect(page.getByText('Used by Kasir')).toBeVisible()
+  await page.goto('/rules?tab=role')
+  await expect(page.getByRole('columnheader', { name: 'Kasir' })).toBeVisible()
+  await expect(page.getByText('No roles:')).toContainText('Web customer')
+})
+
+/** Staging tiruan: isinya digulung di dalam kotak setinggi layar, seperti banyak dashboard. */
+async function fakeStaging() {
+  const rows = Array.from({ length: 60 }, (_, i) => `<p style="height:40px;margin:0">Baris ${i}</p>`).join('')
+  const server = createServer((req, res) => {
+    if (req.url === '/rahasia') return void res.writeHead(302, { location: '/masuk' }).end()
+    res.setHeader('content-type', 'text/html').end(`<body style="margin:0"><div style="height:100vh;display:flex;flex-direction:column"><header style="height:60px">Menu</header><main style="flex:1;overflow:auto"><label>Alasan <input data-testid="reason" value="data asli"></label>${rows}<button data-testid="cancel" style="width:200px;height:40px">Batalkan order</button></main></div>`)
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  return { server, origin: `http://127.0.0.1:${(server.address() as { port: number }).port}` }
+}
+
+test('jalur Isi Kamus: alamat web, screenshot utuh, cURL, sampai flow, tanpa pindah menu', async ({ page }) => {
+  const { server, origin } = await fakeStaging()
+  const back = await db.app.update({ where: { code: 'back-office' }, data: { baseUrl: origin } })
+  await login(page, 'Editor Frontend')
+  await page.getByRole('link', { name: 'Add page' }).click()
+  await expect(page.getByRole('heading', { name: 'Which page?' })).toBeVisible() // satu-satunya aplikasi miliknya langsung dipilih
+  await page.getByLabel('Page address').fill(`${origin}/returns/12?tab=1`)
+  await page.getByLabel('Page name').fill('Pengembalian')
+  await page.getByRole('button', { name: 'Next: screenshot' }).click()
+  await expect(page.getByLabel('Page address')).toHaveValue(`${origin}/returns/12?tab=1`)
+  await page.getByRole('button', { name: 'Take screenshot' }).click()
+
+  // Tombol di ujung bawah kotak yang digulung ikut terpotret, dan langsung diusulkan.
+  await page.getByRole('button', { name: 'Mark: Batalkan order' }).click({ timeout: 40_000 })
+  const v = await db.screenVersion.findFirstOrThrow({ where: { screen: { appId: back.id, route: '/returns/:id' } } })
+  expect(v.height).toBeGreaterThan(2400)
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Batalkan order')
+  await page.getByRole('button', { name: 'Link an API' }).click()
+  await page.getByRole('combobox', { name: 'API 1', exact: true }).click()
+  await page.getByRole('option', { name: '+ New API' }).click()
+  const d = page.getByRole('dialog')
+  await d.getByLabel('cURL command').fill(`curl '${origin}/api/returns/12/cancel' -X POST -H 'Authorization: Bearer rahasia123' --data-raw '{"reason":"Budi salah pesan","qty":2}'`)
+  await expect(d.getByText('Filled in: POST /api/returns/:id/cancel.')).toBeVisible()
+  await choose(page, 'Service', 'order-service')
+  await d.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('combobox', { name: 'API 1', exact: true })).toHaveValue(/POST \/api\/returns\/:id\/cancel/)
+  await page.getByRole('button', { name: 'Save marker' }).click()
+  await expect(page.getByText('“Batalkan order” saved.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mark: Batalkan order' })).toHaveCount(0)
+  const api = await db.endpoint.findFirstOrThrow({ where: { path: '/api/returns/:id/cancel' } })
+  expect(JSON.parse(api.request!)).toEqual({ reason: 'string', qty: 'number' })
+
+  await page.getByRole('link', { name: 'Next: add to a flow' }).click()
+  await page.getByRole('link', { name: 'Approval order' }).click()
+  await expect(page.getByRole('combobox', { name: 'Page for step 2' })).toHaveValue(/Pengembalian/)
+  await page.getByRole('button', { name: 'Save flow' }).click()
+  await expect(page.getByRole('heading', { name: 'Pengembalian is done' })).toBeVisible()
+
+  await page.goto(`/endpoints/${api.id}`)
+  await page.getByLabel('API address').fill('https://api.contoh.test')
+  await expect(page.getByLabel('cURL command')).toContainText("curl -X POST 'https://api.contoh.test/api/returns/1/cancel'")
+
+  // Halaman yang minta login tidak diam-diam memotret halaman login; alamat di luar staging ditolak.
+  const url = `/api/screens/${v.screenId}/capture`
+  const r = await page.request.post(url, { data: { from: 'url', url: `${origin}/rahasia` } })
+  expect([r.status(), (await r.json()).code]).toEqual([409, 'NEEDS_LOGIN'])
+  expect((await page.request.post(url, { data: { from: 'url', url: 'http://169.254.169.254/latest/' } })).status()).toBe(400)
+  const other = await screen('/book')
+  expect((await page.request.post(`/api/screens/${other.id}/capture`, { data: { from: 'url', url: origin } })).status()).toBe(403)
+  server.close()
+})
+
+test('import kamus.json: pratinjau, screenshot menempatkan otomatis, sisanya diklik', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  const { server, origin } = await fakeStaging()
+  const app = await db.app.update({ where: { code: 'back-office' }, data: { baseUrl: origin } })
+  await login(page, 'Editor Frontend')
+  await page.goto(`/isi?app=${app.id}`)
+  await page.getByRole('button', { name: 'Import kamus.json' }).click()
+  const d = page.getByRole('dialog')
+  const doc = { app: { code: 'back-office' }, screens: [{ name: 'Batal dari berkas', route: '/void', markers: [
+    { label: 'Batalkan', kind: 'button', match: { text: 'Batalkan order' }, usages: [{ service: 'order-service', endpoint: 'POST /void', trigger: 'click' }] },
+    { label: 'Alasan batal', kind: 'field', match: { text: 'Alasan' } },
+    { label: 'Konfirmasi', kind: 'button', match: { text: 'Yakin' }, visibleWhen: 'klik Batalkan' }, { label: 'Tutup', kind: 'button', match: { text: 'Tutup' } }] }],
+    flows: [{ name: 'Batal dari berkas', steps: [{ key: 'a', screen: '/void' }] }], unknown: [{ about: 'Tombol cetak' }] }
+  await d.locator('input[type=file]').setInputFiles({ name: 'kamus.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) })
+  await d.getByRole('button', { name: 'Preview' }).click()
+  await expect(d.getByRole('group', { name: 'Page (1)' })).toContainText('4 new markers')
+  await expect(d.getByText('1 things the AI was not sure about')).toBeVisible()
+  expect(await db.screen.count({ where: { route: '/void' } })).toBe(0)
+  await d.getByRole('button', { name: 'Save 3 selected' }).click()
+  await expect(d.getByText('3 items saved.')).toBeVisible()
+  await d.getByRole('link', { name: 'Next: screenshot' }).click()
+  await page.getByRole('link', { name: 'Batal dari berkas' }).click()
+
+  const loose = page.getByRole('region', { name: 'Not placed yet' })
+  await expect(loose.getByRole('button')).toHaveCount(4)
+  await page.getByRole('button', { name: 'Take screenshot' }).click()
+  await expect(loose.getByRole('button')).toHaveText(['Konfirmasi', 'Tutup'], { timeout: 40_000 })
+  await expect(page.locator('.mark[aria-label="1. Batalkan"]')).toBeVisible()
+  await expect(page.locator('.mark[aria-label="2. Alasan batal"]')).toBeVisible()
+
+  // Sekali klik menempatkan, lalu langsung lanjut ke tanda berikutnya.
+  await loose.getByRole('button', { name: 'Konfirmasi' }).click()
+  await expect(page.getByText('Text on the page: Yakin')).toBeVisible()
+  const shot = page.locator('.shot.draw')
+  await expect(shot.locator('img')).toHaveJSProperty('complete', true)
+  await shot.click({ position: { x: 300, y: 200 } })
+  await expect(loose.getByRole('button')).toHaveText(['Tutup'])
+  await expect(loose.getByRole('button', { name: 'Tutup' })).toHaveAttribute('aria-pressed', 'true')
+  await shot.click({ position: { x: 500, y: 260 } })
+  await expect(loose).toHaveCount(0)
+  expect(await db.markerPosition.count({ where: { marker: { screen: { route: '/void' } } } })).toBe(4)
+
+  // Mengimport lagi tidak mengubah apa pun.
+  await page.goto(`/isi?app=${app.id}`)
+  await page.getByRole('button', { name: 'Import kamus.json' }).click()
+  await d.locator('input[type=file]').setInputFiles({ name: 'kamus.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) })
+  await d.getByRole('button', { name: 'Preview' }).click()
+  await expect(d.getByText('Nothing to save.')).toBeVisible()
+  expect(errors).toEqual([])
+  server.close()
+})
