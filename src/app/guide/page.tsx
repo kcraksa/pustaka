@@ -32,7 +32,7 @@ export default async function Page() {
           <li>Paste the page address and take the screenshot.</li>
           <li>Click the buttons that matter and link their APIs.</li>
           <li>Pick the flow that uses the page.</li>
-        </ol><p className="quiet" style={{ margin: '.9rem 0 0' }}>Have a kamus.json file? Pick the app, then click “Import kamus.json”.</p></section>
+        </ol><p className="quiet" style={{ margin: '.9rem 0 0' }}>Have a pustaka.json file? Pick the app, then click “Import pustaka.json”.</p></section>
       </div>
       <div className="stack">
         <section className="card"><h2>Flow status</h2><StatusGuide /></section>

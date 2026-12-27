@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { byPrefix, gatewayKey, parseCall, readFiles, routeKey } from '@/modules/kamus-file'
+import { byPrefix, gatewayKey, parseCall, readFiles, routeKey } from '@/modules/pustaka-file'
 import { matchMarkers, type Elements } from '@/modules/match'
 
 const el = (o: Partial<Elements[number]>): Elements[number] => ({ kind: 'button', texts: [], names: [], testId: null, row: false, x: 1, y: 1, w: 5, h: 5, ...o })

@@ -66,8 +66,8 @@ function FromCommand({ screen, app }: { screen: { id: number; route: string }; a
   const [token, setToken] = useState('')
   const { run, error, busy } = useAction()
   return <div className="stack">
-    <p style={{ margin: 0 }}>Runs on your laptop. Your staging login is never sent to Kamus.</p>
-    {token ? <><p className="msg ok">Copy it now: the token is shown once and lasts 30 days.</p><pre tabIndex={0}>{`KAMUS_TOKEN=${token} \\\npnpm capture --kamus ${location.origin} \\\n  --staging ${app.baseUrl ?? 'https://staging-address'} \\\n  --screens ${screen.id}:${screen.route} --channel chrome`}</pre><p className="small quiet" style={{ margin: 0 }}>Replace parts like :id with a real one. Need to sign in? Run it with <code>--login</code> first.</p></>
+    <p style={{ margin: 0 }}>Runs on your laptop. Your staging login is never sent to Pustaka.</p>
+    {token ? <><p className="msg ok">Copy it now: the token is shown once and lasts 30 days.</p><pre tabIndex={0}>{`PUSTAKA_TOKEN=${token} \\\npnpm capture --pustaka ${location.origin} \\\n  --staging ${app.baseUrl ?? 'https://staging-address'} \\\n  --screens ${screen.id}:${screen.route} --channel chrome`}</pre><p className="small quiet" style={{ margin: 0 }}>Replace parts like :id with a real one. Need to sign in? Run it with <code>--login</code> first.</p></>
       : <><Problem error={error} /><div><button type="button" className="primary" disabled={busy} onClick={() => run(() => send('POST', '/api/tokens', { appId: app.id, days: 30 }), (r) => setToken(r.token))}>Create the command</button></div></>}
   </div>
 }

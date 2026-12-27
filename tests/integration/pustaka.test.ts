@@ -3,7 +3,7 @@ import { afterAll, beforeEach, expect, it } from 'vitest'
 import type { CurrentUser } from '@/lib/access'
 import { db } from '@/lib/db'
 import { archive, patch } from '@/modules/crud'
-import { applyKamus, previewKamus } from '@/modules/kamus-import'
+import { applyPustaka, previewPustaka } from '@/modules/pustaka-import'
 import { publishVersion, uploadVersion } from '@/modules/screens'
 import { flowStatus } from '@/modules/status'
 import { seed } from '../../prisma/seed'
@@ -35,7 +35,7 @@ const back = {
   consumers: [{ event: 'return.created', service: 'invoice-service', subscription: 'invoice-on-return', steps: [] }],
 }
 const j = (...o: object[]) => o.map((x) => JSON.stringify(x))
-const all = async (texts: string[]) => { const p = await previewKamus(fe, { appId, texts }); return { p, keys: p.items.filter((x) => x.status === 'new' || x.status === 'fill').map((x) => x.key) } }
+const all = async (texts: string[]) => { const p = await previewPustaka(fe, { appId, texts }); return { p, keys: p.items.filter((x) => x.status === 'new' || x.status === 'fill').map((x) => x.key) } }
 const counts = async () => Promise.all([db.service.count(), db.endpoint.count(), db.dbTable.count(), db.dbColumn.count(), db.event.count(), db.eventConsumer.count(), db.appRole.count(), db.screen.count(), db.marker.count(), db.flow.count(), db.traceStep.count(), db.apiUsage.count()])
 
 it('pratinjau tidak menulis apa pun, lalu semuanya tersambung, dan mengulang tidak mengubah apa pun', async () => {
@@ -45,7 +45,7 @@ it('pratinjau tidak menulis apa pun, lalu semuanya tersambung, dan mengulang tid
   expect(p.items.find((x) => x.name === 'Rusak')).toMatchObject({ status: 'skip', notes: ['Page /tidak-ada does not exist yet.'] })
   expect(p.items.find((x) => x.name === 'Form retur')).toMatchObject({ status: 'new', adds: ['2 new markers, 2 API links'.split(', ')].flat() })
   expect(p.unknown).toHaveLength(1)
-  const r = await applyKamus(fe, { appId, texts, keys })
+  const r = await applyPustaka(fe, { appId, texts, keys })
   expect(r.saved).toBe(keys.length)
 
   const s = await db.screen.findFirstOrThrow({ where: { route: '/retur/new' }, include: { markers: { include: { usages: { include: { endpoint: true } }, field: { include: { column: true } }, roles: true } } } })
@@ -58,19 +58,19 @@ it('pratinjau tidak menulis apa pun, lalu semuanya tersambung, dan mengulang tid
 
   const after = await counts(), again = await all(texts)
   expect(again.keys).toEqual([])
-  await applyKamus(fe, { appId, texts, keys: p.items.map((x) => x.key) })
+  await applyPustaka(fe, { appId, texts, keys: p.items.map((x) => x.key) })
   expect(await counts()).toEqual(after)
 })
 
 it('frontend dulu, backend menyusul; tulisan orang tidak ditimpa dan arsip tidak dihidupkan', async () => {
   const one = await all(j(front))
-  await applyKamus(fe, { appId, texts: j(front), keys: one.keys })
+  await applyPustaka(fe, { appId, texts: j(front), keys: one.keys })
   expect(await db.endpoint.findFirstOrThrow({ where: { path: '/returns' } })).toMatchObject({ label: 'POST /returns', request: null })
   const m = await db.marker.findFirstOrThrow({ where: { label: 'Kirim retur' } }), f = await db.marker.findFirstOrThrow({ where: { matchName: 'reason' } })
   await patch(fe, 'markers', m.id, { version: m.version, label: 'Tombol kirim', description: 'Tulisan orang' })
   await archive(fe, 'markers', f.id, { version: f.version, reason: 'tidak perlu' })
   const two = await all(j(back, front))
-  await applyKamus(fe, { appId, texts: j(back, front), keys: two.keys })
+  await applyPustaka(fe, { appId, texts: j(back, front), keys: two.keys })
   expect(await db.endpoint.findFirstOrThrow({ where: { path: '/returns' }, include: { errors: true, steps: true } })).toMatchObject({ label: 'Buat retur', request: expect.stringContaining('reason'), errors: [{ httpStatus: 409 }] })
   expect(await db.service.findFirstOrThrow({ where: { code: 'return-service' } })).toMatchObject({ label: 'Layanan retur' })
   const rows = await db.marker.findMany({ where: { screen: { route: '/retur/new' } }, orderBy: { id: 'asc' } })
@@ -78,19 +78,19 @@ it('frontend dulu, backend menyusul; tulisan orang tidak ditimpa dan arsip tidak
 })
 
 it('hak akses, aplikasi tertukar, rahasia, dan data yang tidak dipilih', async () => {
-  await expect(previewKamus(viewer, { appId, texts: j(front) })).rejects.toMatchObject({ status: 403 })
+  await expect(previewPustaka(viewer, { appId, texts: j(front) })).rejects.toMatchObject({ status: 403 })
   const other = await db.app.findFirstOrThrow({ where: { id: { not: appId } } })
-  await expect(previewKamus(fe, { appId: other.id, texts: j(front) })).rejects.toMatchObject({ status: 403 })
-  expect((await previewKamus(fe, { appId, texts: j({ ...front, app: { code: 'lain' } }) })).warning).toContain('lain')
+  await expect(previewPustaka(fe, { appId: other.id, texts: j(front) })).rejects.toMatchObject({ status: 403 })
+  expect((await previewPustaka(fe, { appId, texts: j({ ...front, app: { code: 'lain' } }) })).warning).toContain('lain')
   const leak = j({ endpoints: [{ service: 'order-service', method: 'POST', path: '/bocor', request: { password: 'rahasia123' } }] })
-  expect((await previewKamus(fe, { texts: leak })).items[0]).toMatchObject({ status: 'skip', notes: [expect.stringContaining('token or password')] })
-  const r = await applyKamus(fe, { texts: j(back), keys: ['API:return-service post /returns'] })
+  expect((await previewPustaka(fe, { texts: leak })).items[0]).toMatchObject({ status: 'skip', notes: [expect.stringContaining('token or password')] })
+  const r = await applyPustaka(fe, { texts: j(back), keys: ['API:return-service post /returns'] })
   expect(r).toMatchObject({ saved: 0, items: [{ status: 'skip', notes: [expect.stringContaining('return-service does not exist yet')] }] })
 })
 
 it('screenshot pertama menempatkan yang dikenali; sisanya menunggu, dan versi berikutnya menandai yang hilang', async () => {
   const { keys } = await all(j(front))
-  await applyKamus(fe, { appId, texts: j(front), keys })
+  await applyPustaka(fe, { appId, texts: j(front), keys })
   const s = await db.screen.findFirstOrThrow({ where: { route: '/retur/new' } })
   const img = await sharp({ create: { width: 40, height: 30, channels: 3, background: '#abc' } }).png().toBuffer()
   const el = { kind: 'button' as const, texts: ['Submit'], names: [], testId: null, row: false, x: 1, y: 2, w: 3, h: 4 }
@@ -108,17 +108,17 @@ it('service tidak ditulis: diambil dari prefix, sisanya ditampung, dan sambungan
   const f = { screens: [{ name: 'S', route: '/s', markers: [{ label: 'A', kind: 'button', usages: [usage('GET ${API}/shop-staging/api/v2/items/${id}'), usage('GET /shop/api/v2/items/:id'), usage('POST /cart/add'), usage('GET /api/profile/me'), usage('GET /shop/api/v2/stock', 'shop-staging'), usage('GET /toko/api/auth/session'), usage('POST /api/auth/signin', 'api')] }] }], endpoints: [{ service: null, method: 'POST', path: '/cart/add', request: { qty: 'number' }, label: 'Tambah' }] }
   const b = { endpoints: [{ service: 'shop-service', method: 'GET', path: '/api/v2/items/:itemId', label: 'Ambil barang', response: { id: 'number' } }, { service: 'shop-service', method: 'POST', path: '/cart/add', label: 'Tambah ke keranjang' }, { service: 'account', method: 'GET', path: '/api/profile/me', label: 'Profil' }] }
   const load = async () => (await db.marker.findFirstOrThrow({ where: { label: 'A', screen: { route: '/s' } }, include: { usages: { include: { endpoint: { include: { service: true } } }, orderBy: { seq: 'asc' } } } })).usages.map(({ endpoint: e }) => [e.service.code, e.path, e.gatewayPath, e.label])
-  const one = await all(j(f)); await applyKamus(fe, { appId, texts: j(f), keys: one.keys })
+  const one = await all(j(f)); await applyPustaka(fe, { appId, texts: j(f), keys: one.keys })
   expect(await load()).toEqual([['shop', '/api/v2/items/:id', '/shop/api/v2/items/:id', 'GET /api/v2/items/:id'], ['cart', '/add', '/cart/add', 'Tambah'], ['belum-dipastikan-back-office', '/api/profile/me', null, 'GET /api/profile/me'], ['shop', '/api/v2/stock', '/shop/api/v2/stock', 'GET /api/v2/stock'], ['frontend-back-office', '/toko/api/auth/session', null, 'GET /toko/api/auth/session'], ['frontend-back-office', '/api/auth/signin', null, 'POST /api/auth/signin']])
-  const two = await all(j(b)); await applyKamus(fe, { appId, texts: j(b), keys: two.keys })
+  const two = await all(j(b)); await applyPustaka(fe, { appId, texts: j(b), keys: two.keys })
   expect(await load()).toEqual([['shop', '/api/v2/items/:id', '/shop/api/v2/items/:id', 'Ambil barang'], ['shop', '/cart/add', '/cart/add', 'Tambah'], ['account', '/api/profile/me', null, 'Profil'], ['shop', '/api/v2/stock', '/shop/api/v2/stock', 'GET /api/v2/stock'], ['frontend-back-office', '/toko/api/auth/session', null, 'GET /toko/api/auth/session'], ['frontend-back-office', '/api/auth/signin', null, 'POST /api/auth/signin']])
   const n = await counts()
-  expect((await all(j(f, b))).keys).toEqual([]); await applyKamus(fe, { appId, texts: j(f, b), keys: one.keys }); expect(await counts()).toEqual(n)
+  expect((await all(j(f, b))).keys).toEqual([]); await applyPustaka(fe, { appId, texts: j(f, b), keys: one.keys }); expect(await counts()).toEqual(n)
 
   // Diimport bareng: tidak ada penampung, tidak ada API ganda.
   await seed(); appId = (await db.app.findFirstOrThrow({ where: { code: 'back-office' } })).id; const u = await db.user.findFirstOrThrow({ where: { name: 'Editor Frontend' }, include: { editorOf: true } }); fe = { ...u, editorAppIds: u.editorOf.map((e) => e.appId) }
-  const both = await all(j(f, b)); await applyKamus(fe, { appId, texts: j(f, b), keys: both.keys })
+  const both = await all(j(f, b)); await applyPustaka(fe, { appId, texts: j(f, b), keys: both.keys })
   expect((await load()).map((x) => x[0])).toEqual(['shop-service', 'shop-service', 'account', 'shop-service', 'frontend-back-office', 'frontend-back-office'])
   expect(await db.service.count({ where: { code: { startsWith: 'belum' } } })).toBe(0)
-  expect((await previewKamus(fe, { appId, texts: j({ screens: [{ name: 'S', route: '/s2', markers: [{ label: 'A' }] }] }) })).warning).toContain('no APIs')
+  expect((await previewPustaka(fe, { appId, texts: j({ screens: [{ name: 'S', route: '/s2', markers: [{ label: 'A' }] }] }) })).warning).toContain('no APIs')
 })

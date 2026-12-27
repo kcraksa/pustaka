@@ -230,7 +230,7 @@ test('UAT-14: perintah capture melabeli elemen yang hilang', async ({ page }) =>
   await login(page, 'Editor Frontend')
   const s = await screen('/orders/new')
   const { token } = await (await page.request.post('/api/tokens', { data: { appId: s.appId, days: 1 } })).json()
-  const { stdout } = await promisify(execFile)('npx', ['tsx', 'scripts/capture.ts', '--kamus', 'http://localhost:3211', '--staging', `http://127.0.0.1:${(staging.address() as { port: number }).port}`, '--screens', `${s.id}:/orders/new`, '--channel', 'chrome', '--wait', '0', '--auth', 'tidak-ada.json'], { env: { ...process.env, KAMUS_TOKEN: token } })
+  const { stdout } = await promisify(execFile)('npx', ['tsx', 'scripts/capture.ts', '--pustaka', 'http://localhost:3211', '--staging', `http://127.0.0.1:${(staging.address() as { port: number }).port}`, '--screens', `${s.id}:/orders/new`, '--channel', 'chrome', '--wait', '0', '--auth', 'tidak-ada.json'], { env: { ...process.env, PUSTAKA_TOKEN: token } })
   staging.close()
   expect(stdout).toContain('4 elements found')
   await page.goto(`/screens/${s.id}`)
@@ -357,7 +357,7 @@ async function fakeStaging() {
   return { server, origin: `http://127.0.0.1:${(server.address() as { port: number }).port}` }
 }
 
-test('jalur Isi Kamus: alamat web, screenshot utuh, cURL, sampai flow, tanpa pindah menu', async ({ page }) => {
+test('jalur Isi Pustaka: alamat web, screenshot utuh, cURL, sampai flow, tanpa pindah menu', async ({ page }) => {
   const { server, origin } = await fakeStaging()
   const back = await db.app.update({ where: { code: 'back-office' }, data: { baseUrl: origin } })
   await login(page, 'Editor Frontend')
@@ -409,21 +409,21 @@ test('jalur Isi Kamus: alamat web, screenshot utuh, cURL, sampai flow, tanpa pin
   server.close()
 })
 
-test('import kamus.json: pratinjau, screenshot menempatkan otomatis, sisanya diklik', async ({ page }) => {
+test('import pustaka.json: pratinjau, screenshot menempatkan otomatis, sisanya diklik', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(String(e)))
   const { server, origin } = await fakeStaging()
   const app = await db.app.update({ where: { code: 'back-office' }, data: { baseUrl: origin } })
   await login(page, 'Editor Frontend')
   await page.goto(`/isi?app=${app.id}`)
-  await page.getByRole('button', { name: 'Import kamus.json' }).click()
+  await page.getByRole('button', { name: 'Import pustaka.json' }).click()
   const d = page.getByRole('dialog')
   const doc = { app: { code: 'back-office' }, screens: [{ name: 'Batal dari berkas', route: '/void', markers: [
     { label: 'Batalkan', kind: 'button', match: { text: 'Batalkan order' }, usages: [{ service: 'order-service', endpoint: 'POST /void', trigger: 'click' }] },
     { label: 'Alasan batal', kind: 'field', match: { text: 'Alasan' } },
     { label: 'Konfirmasi', kind: 'button', match: { text: 'Yakin' }, visibleWhen: 'klik Batalkan' }, { label: 'Tutup', kind: 'button', match: { text: 'Tutup' } }] }],
     flows: [{ name: 'Batal dari berkas', steps: [{ key: 'a', screen: '/void' }] }], unknown: [{ about: 'Tombol cetak' }] }
-  await d.locator('input[type=file]').setInputFiles({ name: 'kamus.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) })
+  await d.locator('input[type=file]').setInputFiles({ name: 'pustaka.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) })
   await d.getByRole('button', { name: 'Preview' }).click()
   await expect(d.getByRole('group', { name: 'Page (1)' })).toContainText('4 new markers')
   await expect(d.getByText('1 things the AI was not sure about')).toBeVisible()
@@ -454,8 +454,8 @@ test('import kamus.json: pratinjau, screenshot menempatkan otomatis, sisanya dik
 
   // Mengimport lagi tidak mengubah apa pun.
   await page.goto(`/isi?app=${app.id}`)
-  await page.getByRole('button', { name: 'Import kamus.json' }).click()
-  await d.locator('input[type=file]').setInputFiles({ name: 'kamus.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) })
+  await page.getByRole('button', { name: 'Import pustaka.json' }).click()
+  await d.locator('input[type=file]').setInputFiles({ name: 'pustaka.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(doc)) })
   await d.getByRole('button', { name: 'Preview' }).click()
   await expect(d.getByText('Nothing to save.')).toBeVisible()
   expect(errors).toEqual([])

@@ -1,9 +1,9 @@
 # Argo CD menjalankan ini sebelum Deployment diganti. Migrasi gagal = versi lama tetap jalan.
-# Secret `kamus-engineer` harus sudah ada sebelum sync pertama.
+# Secret `pustaka` harus sudah ada sebelum sync pertama.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: kamus-engineer-migrate
+  name: pustaka-migrate
   annotations:
     argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
@@ -15,7 +15,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000 }
       containers:
         - name: migrate
-          image: GANTI_REGISTRY/kamus-engineer-migrate:GANTI_TAG
+          image: GANTI_REGISTRY/pustaka-migrate:GANTI_TAG
           env:
             - name: DATABASE_URL
-              valueFrom: { secretKeyRef: { name: kamus-engineer, key: DATABASE_URL } }
+              valueFrom: { secretKeyRef: { name: pustaka, key: DATABASE_URL } }

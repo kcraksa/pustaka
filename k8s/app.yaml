@@ -1,16 +1,16 @@
-# Ganti semua nilai GANTI_*. Secret `kamus-engineer` (DATABASE_URL, AUTH_SECRET, ENTRA_CLIENT_SECRET)
+# Ganti semua nilai GANTI_*. Secret `pustaka` (DATABASE_URL, AUTH_SECRET, ENTRA_CLIENT_SECRET)
 # dibuat di luar repo, misalnya dari Azure Key Vault.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: kamus-engineer
+  name: pustaka
   annotations:
     azure.workload.identity/client-id: GANTI_IDENTITY_CLIENT_ID # butuh role Storage Blob Data Contributor di container
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: kamus-engineer
+  name: pustaka
 data:
   AUTH_URL: https://GANTI_HOST
   ENTRA_TENANT_ID: GANTI_TENANT_ID
@@ -23,26 +23,26 @@ data:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: kamus-engineer
+  name: pustaka
 spec:
   replicas: 2
   strategy:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   selector:
-    matchLabels: { app: kamus-engineer }
+    matchLabels: { app: pustaka }
   template:
     metadata:
-      labels: { app: kamus-engineer, azure.workload.identity/use: "true" }
+      labels: { app: pustaka, azure.workload.identity/use: "true" }
     spec:
-      serviceAccountName: kamus-engineer
+      serviceAccountName: pustaka
       securityContext: { runAsNonRoot: true, runAsUser: 1000 }
       containers:
         - name: app
-          image: GANTI_REGISTRY/kamus-engineer:GANTI_TAG
+          image: GANTI_REGISTRY/pustaka:GANTI_TAG
           ports: [{ containerPort: 3000 }]
           envFrom:
-            - configMapRef: { name: kamus-engineer }
-            - secretRef: { name: kamus-engineer }
+            - configMapRef: { name: pustaka }
+            - secretRef: { name: pustaka }
           readinessProbe: { httpGet: { path: /readyz, port: 3000 }, periodSeconds: 10, timeoutSeconds: 3 }
           livenessProbe: { httpGet: { path: /healthz, port: 3000 }, initialDelaySeconds: 15, periodSeconds: 20, timeoutSeconds: 3 }
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
@@ -53,21 +53,21 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: kamus-engineer
+  name: pustaka
 spec:
-  selector: { app: kamus-engineer }
+  selector: { app: pustaka }
   ports: [{ port: 80, targetPort: 3000 }]
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: kamus-engineer
+  name: pustaka
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: 12m # screenshot sampai 10 MB
 spec:
   ingressClassName: GANTI_INGRESS_INTERNAL
-  tls: [{ hosts: [GANTI_HOST], secretName: kamus-engineer-tls }]
+  tls: [{ hosts: [GANTI_HOST], secretName: pustaka-tls }]
   rules:
     - host: GANTI_HOST
       http:
-        paths: [{ path: /, pathType: Prefix, backend: { service: { name: kamus-engineer, port: { number: 80 } } } }]
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: pustaka, port: { number: 80 } } } }]

@@ -5,7 +5,7 @@ import { Empty } from '@/components/bits'
 import { NewScreen, Steps } from '@/components/fill'
 import { FlowEditor } from '@/components/flow-editor'
 import { EntityButton } from '@/components/form'
-import { ImportKamus } from '@/components/import-kamus'
+import { ImportPustaka } from '@/components/import-pustaka'
 import { ImportOpenApi } from '@/components/import-openapi'
 import { ScreenEditor } from '@/components/screen-editor'
 import { canEditApp } from '@/lib/access'
@@ -58,7 +58,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ a
     return frame('Which page?', '', <div className="cols">
       <section className="card"><h2>New page</h2><NewScreen key={app.id} app={{ id: app.id, version: app.version, name: app.name, code: app.code, baseUrl: app.baseUrl, repoUrl: app.repoUrl }} isAdmin={user.isAdmin} /></section>
       <section className="card"><h2>Unfinished pages</h2>{todo.length ? <ul className="plain">{todo.map((t) => <li key={t.id}><Link href={t.href}>{t.name}</Link><br /><span className="small quiet">{t.text}</span></li>)}</ul> : <p className="quiet" style={{ margin: 0 }}>None.</p>}</section>
-    </div>, <ImportKamus app={{ id: app.id, name: app.name }} />)
+    </div>, <ImportPustaka app={{ id: app.id, name: app.name }} />)
   }
 
   if (at === 2 || at === 3) return frame(

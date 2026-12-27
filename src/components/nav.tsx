@@ -9,7 +9,7 @@ const MAIN = [['/', 'Home', House], ['/flows', 'Flows', Route], ['/screens', 'Pa
 const MORE = [['/impact', 'Impact check', Radar], ['/rules', 'Rules', Scale], ['/map', 'System map', Map], ['/reference', 'Services & data', Database], ['/apps', 'Apps', AppWindow], ['/admin', 'Users & archive', UsersRound], ['/guide', 'Help', CircleHelp]] as const
 
 export function Brand() {
-  return <Link href="/" className="brand"><img src="/icon.svg" alt="" width={26} height={26} />Kamus Engineer</Link>
+  return <Link href="/" className="brand"><img src="/icon.svg" alt="" width={26} height={26} />Pustaka</Link>
 }
 
 export function SideNav({ admin, editor, apps, app }: { admin: boolean; editor: boolean; apps: { id: number; name: string }[]; app: string }) {

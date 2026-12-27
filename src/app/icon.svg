@@ -1,1 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1f5bd8"/><path d="M8 9h16M8 16h9M8 23h5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="22" cy="21" r="3.2" fill="none" stroke="#fff" stroke-width="2.4"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="15" fill="#4a2a18"/>
+  <!-- gunungan -->
+  <path d="M32 4Q33 11 38 14Q38 17 42 18Q42 22 46 23Q45 27 49 29Q47 33 49 36Q46 38 47 42H17Q18 38 15 36Q17 33 15 29Q19 27 18 23Q22 22 22 18Q26 17 26 14Q31 11 32 4Z" fill="#e0a83a" stroke="#f6d27c" stroke-width="1.2" stroke-linejoin="round"/>
+  <path d="M32 13V31M32 20Q27 20 26 16M32 20Q37 20 38 16M32 27Q24 28 22 22M32 27Q40 28 42 22" stroke="#4a2a18" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+  <path d="M22 42V35L32 29L42 35V42Z" fill="#4a2a18"/>
+  <path d="M27 42V36H31V42ZM33 42V36H37V42Z" fill="#e0a83a"/>
+  <!-- buku terbuka -->
+  <path d="M7 39C16 36 26 38 32 43C38 38 48 36 57 39V52C48 49 38 51 32 56C26 51 16 49 7 52Z" fill="#fbf1dc" stroke="#fbf1dc" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 43V56M12 43.5C18 42.5 23 43.5 27 46M12 47.5C18 46.5 23 47.5 27 50M52 43.5C46 42.5 41 43.5 37 46M52 47.5C46 46.5 41 47.5 37 50" stroke="#a9743f" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+</svg>

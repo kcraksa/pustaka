@@ -1,9 +1,9 @@
 /**
  * Ambil screenshot dan posisi tanda dari staging. Jalan di laptop editor.
- * Login staging disimpan di berkas lokal (--auth) dan tidak pernah dikirim ke Kamus.
+ * Login staging disimpan di berkas lokal (--auth) dan tidak pernah dikirim ke Pustaka.
  *
  *   pnpm capture --staging https://staging.x --login
- *   KAMUS_TOKEN=… pnpm capture --kamus https://kamus.x --staging https://staging.x --screens 12:/orders/new,13:/orders/1
+ *   PUSTAKA_TOKEN=… pnpm capture --pustaka https://pustaka.x --staging https://staging.x --screens 12:/orders/new,13:/orders/1
  */
 import { existsSync } from 'node:fs'
 import { parseArgs } from 'node:util'
@@ -12,7 +12,7 @@ import { shootFull } from '../src/modules/page-shot'
 
 const { values: a } = parseArgs({
   options: {
-    kamus: { type: 'string' }, staging: { type: 'string' }, screens: { type: 'string' }, auth: { type: 'string', default: '.auth-staging.json' },
+    pustaka: { type: 'string' }, staging: { type: 'string' }, screens: { type: 'string' }, auth: { type: 'string', default: '.auth-staging.json' },
     login: { type: 'boolean', default: false }, width: { type: 'string', default: '1440' }, height: { type: 'string', default: '900' }, wait: { type: 'string', default: '1000' }, channel: { type: 'string' },
   },
 })
@@ -31,8 +31,8 @@ if (a.login) {
   process.exit(0)
 }
 
-const kamus = a.kamus ?? stop('Set --kamus to the Kamus address.')
-const token = process.env.KAMUS_TOKEN ?? stop('Set KAMUS_TOKEN. Create it on the page, under “Command line”.')
+const pustaka = a.pustaka ?? stop('Set --pustaka to the Pustaka address.')
+const token = process.env.PUSTAKA_TOKEN ?? stop('Set PUSTAKA_TOKEN. Create it on the page, under “Command line”.')
 const screens = (a.screens ?? stop('Set --screens, e.g. 12:/orders/new')).split(',').map((s) => {
   const m = s.match(/^(\d+):(\/.*)$/) ?? stop(`"${s}" could not be read. Use id:/address`)
   if (/\/[:{[]/.test(m[2])) stop(`Replace the parameters in ${m[2]} with a real id, e.g. /orders/1`)
@@ -55,10 +55,10 @@ for (const s of screens) {
     form.set('file', new Blob([new Uint8Array(image)], { type: 'image/jpeg' }), 'screen.jpg')
     form.set('positions', JSON.stringify(positions))
     form.set('elements', JSON.stringify(elements))
-    const up = await fetch(new URL(`/api/screens/${s.id}/versions`, kamus), { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
+    const up = await fetch(new URL(`/api/screens/${s.id}/versions`, pustaka), { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form })
     const body = (await up.json().catch(() => ({}))) as { message?: string; versionNo?: number }
-    if (!up.ok) throw new Error(body.message ?? `Kamus answered ${up.status}`)
-    console.log(`${s.route}: version ${body.versionNo} sent, ${Object.keys(positions).length} elements found. Check it at ${new URL(`/screens/${s.id}`, kamus)}`)
+    if (!up.ok) throw new Error(body.message ?? `Pustaka answered ${up.status}`)
+    console.log(`${s.route}: version ${body.versionNo} sent, ${Object.keys(positions).length} elements found. Check it at ${new URL(`/screens/${s.id}`, pustaka)}`)
   } catch (e) {
     failed++
     console.error(`${s.route}: failed. ${(e as Error).message}`)

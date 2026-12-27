@@ -26,7 +26,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
       <Brand />
       <h1>Sign in</h1>
 
-      {error && <p className="msg bad" role="alert">{error === 'Configuration' ? 'Sign-in is not set up yet.' : 'This account has no access. Use your work Microsoft account.'} For access, contact {process.env.ACCESS_CONTACT || 'the Kamus admin'}.</p>}
+      {error && <p className="msg bad" role="alert">{error === 'Configuration' ? 'Sign-in is not set up yet.' : 'This account has no access. Use your work Microsoft account.'} For access, contact {process.env.ACCESS_CONTACT || 'the Pustaka admin'}.</p>}
       {process.env.ENTRA_TENANT_ID ? <form action={microsoft}><button className="primary">Sign in with Microsoft</button></form> : !devLogin && <p className="msg">Microsoft sign-in is not set up on this server.</p>}
       {devLogin && <form action={dev} className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: '1rem' }}>
         <label className="f"><span>Local sign-in (development only)</span><select name="userId">{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>

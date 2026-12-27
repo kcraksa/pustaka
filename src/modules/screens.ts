@@ -98,7 +98,7 @@ const hash = (t: string) => createHash('sha256').update(t).digest('hex')
 
 export async function createToken(user: CurrentUser, appId: number, days: number) {
   assertCan(canEditApp(user, appId), 'You are not an editor of this app.')
-  const token = `kamus_${randomBytes(32).toString('base64url')}`
+  const token = `pustaka_${randomBytes(32).toString('base64url')}`
   const expiresAt = new Date(Date.now() + days * 86_400_000)
   return inTx(async (tx) => {
     const row = await tx.apiToken.create({ data: { userId: user.id, appId, tokenHash: hash(token), expiresAt } })
@@ -109,7 +109,7 @@ export async function createToken(user: CurrentUser, appId: number, days: number
 
 /** Token capture hanya dikenal di upload versi. Hak pemiliknya diperiksa lagi setiap kali dipakai. */
 export async function tokenUser(req: Request, screenId: number): Promise<CurrentUser | null> {
-  const raw = req.headers.get('authorization')?.match(/^Bearer (kamus_[\w-]+)$/)?.[1]
+  const raw = req.headers.get('authorization')?.match(/^Bearer (pustaka_[\w-]+)$/)?.[1]
   if (!raw) return null
   const t = await db.apiToken.findUnique({ where: { tokenHash: hash(raw) }, include: { user: { include: { editorOf: true } } } })
   if (!t || t.expiresAt < new Date()) throw new AppError(401, 'UNAUTHENTICATED', 'The token is not valid or has expired.')

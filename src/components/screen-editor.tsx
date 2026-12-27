@@ -23,7 +23,7 @@ type Version = { id: number; versionNo: number; width: number; height: number; c
 type Props = {
   screen: { id: number; name: string; appId: number; route: string }; current: Version | null; review: Version | null; older: Version[]
   markers: Record<number, EditMarker>; views: Record<number, MarkerView>; traces: Record<number, Trace>; roles: { id: number; name: string }[]; canEdit: boolean; setup: ShotSetup
-  /** Di jalur “Isi Kamus”: langkah yang sedang dikerjakan. */
+  /** Di jalur “Isi Pustaka”: langkah yang sedang dikerjakan. */
   guide?: 'shot' | 'marks'; url?: string
 }
 

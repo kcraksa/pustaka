@@ -36,7 +36,7 @@ export async function shootFull(page: Page) {
     await page.evaluate(() => {
       for (const e of document.querySelectorAll<HTMLElement>('body *')) {
         if (e.scrollHeight - e.clientHeight <= 1 || e.clientWidth < innerWidth * 0.4 || e.matches('textarea, select') || !/auto|scroll|overlay/.test(getComputedStyle(e).overflowY)) continue
-        e.dataset.kamusStyle = e.getAttribute('style') ?? ''
+        e.dataset.pustakaStyle = e.getAttribute('style') ?? ''
         e.style.setProperty('height', 'auto', 'important'); e.style.setProperty('max-height', 'none', 'important'); e.style.setProperty('overflow-y', 'visible', 'important')
       }
     })
@@ -99,9 +99,9 @@ export async function shootFull(page: Page) {
   } finally {
     // Jendela yang sedang dipakai orang dikembalikan seperti semula.
     await page.evaluate(() => {
-      for (const e of document.querySelectorAll<HTMLElement>('[data-kamus-style]')) {
-        if (e.dataset.kamusStyle) e.setAttribute('style', e.dataset.kamusStyle); else e.removeAttribute('style')
-        delete e.dataset.kamusStyle
+      for (const e of document.querySelectorAll<HTMLElement>('[data-pustaka-style]')) {
+        if (e.dataset.pustakaStyle) e.setAttribute('style', e.dataset.pustakaStyle); else e.removeAttribute('style')
+        delete e.dataset.pustakaStyle
       }
     }).catch(() => {})
     await page.setViewportSize(view).catch(() => {})

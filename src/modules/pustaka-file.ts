@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { badRequest, tooLarge } from '@/lib/errors'
 import { METHODS, normalizePath, type Method } from './path'
 
-/** Bentuk kamus.json yang ditulis AI di repo aplikasi. Longgar di pinggir: yang tidak dikenal dibuang, yang kepanjangan dipotong. */
+/** Bentuk pustaka.json yang ditulis AI di repo aplikasi. Longgar di pinggir: yang tidak dikenal dibuang, yang kepanjangan dipotong. */
 const cut = (v: unknown, max: number) => { const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : ''; return s.length > max ? `${s.slice(0, max - 1)}…` : s || null }
 const opt = (max: number) => z.preprocess((v) => cut(v, max), z.string().nullable())
 const req = (max: number) => z.preprocess((v) => cut(v, max) ?? undefined, z.string({ error: 'wajib diisi' }))
@@ -52,7 +52,7 @@ const ROWS = {
   unknown: z.object({ about: opt(300), reason: opt(500), source: opt(300) }),
 }
 type Rows = { [K in keyof typeof ROWS]: z.infer<(typeof ROWS)[K]>[] }
-export type KamusFile = Rows & { apps: { code: string; name: string | null }[]; bad: string[] }
+export type PustakaFile = Rows & { apps: { code: string; name: string | null }[]; bad: string[] }
 export type FileStep = z.infer<typeof step>
 export type FileMarker = z.infer<typeof marker>
 
@@ -85,13 +85,13 @@ export function parseCall(raw: string | null | undefined): { method: Method; pat
 }
 
 /** Beberapa berkas digabung, supaya hasil dari repo frontend dan backend bisa masuk sekaligus. */
-export function readFiles(texts: string[]): KamusFile {
+export function readFiles(texts: string[]): PustakaFile {
   if (texts.reduce((n, t) => n + Buffer.byteLength(t), 0) > 10 * 1024 * 1024) throw tooLarge('The files are larger than 10 MB in total.')
-  const out = { apps: [], bad: [], ...Object.fromEntries(Object.keys(ROWS).map((k) => [k, []])) } as unknown as KamusFile
+  const out = { apps: [], bad: [], ...Object.fromEntries(Object.keys(ROWS).map((k) => [k, []])) } as unknown as PustakaFile
   for (const text of texts) {
     let doc: any
     try { doc = JSON.parse(text.replace(/^\uFEFF/, '')) } catch (e) { throw badRequest(`This is not valid JSON: ${(e as Error).message}`) }
-    if (!doc || typeof doc !== 'object' || !Object.keys(ROWS).some((k) => k !== 'unknown' && Array.isArray(doc[k]))) throw badRequest(doc?.openapi || doc?.swagger ? 'This is an OpenAPI file. Use Import OpenAPI on the APIs page.' : 'This is not a kamus.json file: it has no pages, APIs, or tables.')
+    if (!doc || typeof doc !== 'object' || !Object.keys(ROWS).some((k) => k !== 'unknown' && Array.isArray(doc[k]))) throw badRequest(doc?.openapi || doc?.swagger ? 'This is an OpenAPI file. Use Import OpenAPI on the APIs page.' : 'This is not a pustaka.json file: it has no pages, APIs, or tables.')
     const code = cut(doc.app?.code, 50)
     if (code) out.apps.push({ code, name: cut(doc.app?.name, 200) })
     for (const [k, schema] of Object.entries(ROWS)) for (const [i, row] of (Array.isArray(doc[k]) ? doc[k] : []).entries()) {

@@ -10,7 +10,7 @@ import { db } from '@/lib/db'
 import { currentUser } from '@/lib/session'
 import './globals.css'
 
-export const metadata: Metadata = { title: { default: 'Kamus Engineer', template: '%s · Kamus Engineer' }, description: 'How every page, API, rule, and piece of data works.' }
+export const metadata: Metadata = { title: { default: 'Pustaka', template: '%s · Pustaka' }, description: 'How every page, API, rule, and piece of data works.' }
 
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const user = await currentUser()

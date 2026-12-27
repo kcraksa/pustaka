@@ -6,7 +6,7 @@ import { AppError, badRequest, notFound } from '@/lib/errors'
 import { shootFull } from './page-shot'
 import { uploadVersion } from './screens'
 
-/** Jendela Chrome hanya masuk akal kalau Kamus jalan di laptop pemakainya. */
+/** Jendela Chrome hanya masuk akal kalau Pustaka jalan di laptop pemakainya. */
 export const canOpenWindow = process.env.NODE_ENV !== 'production'
 /** Di server harus dinyalakan sengaja lewat CHROME_PATH. */
 export const canShoot = canOpenWindow || !!process.env.CHROME_PATH
@@ -31,17 +31,17 @@ export function pageUrl(base: string | null, raw: string | undefined, production
 }
 
 // Lewat globalThis supaya jendela yang terbuka tidak hilang saat kode dimuat ulang di `next dev`.
-const g = globalThis as { kamusWindows?: Map<number, Browser>; kamusTurn?: Promise<unknown> }
-const windows: Map<number, Browser> = (g.kamusWindows ??= new Map())
+const g = globalThis as { pustakaWindows?: Map<number, Browser>; pustakaTurn?: Promise<unknown> }
+const windows: Map<number, Browser> = (g.pustakaWindows ??= new Map())
 // ponytail: satu pemotretan pada satu waktu di seluruh proses, karena Chrome boros memori. Pakai kolam browser bila antreannya terasa.
 function inTurn<T>(fn: () => Promise<T>): Promise<T> {
-  const next = (g.kamusTurn ?? Promise.resolve()).then(fn, fn)
-  g.kamusTurn = next.catch(() => {})
+  const next = (g.pustakaTurn ?? Promise.resolve()).then(fn, fn)
+  g.pustakaTurn = next.catch(() => {})
   return next
 }
 
 const launch = (headless: boolean) => chromium.launch({ headless, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }) })
-  .catch((e: Error) => { console.error(e); throw new AppError(503, 'NO_BROWSER', headless ? 'Chrome was not found on the computer running Kamus. Install it, or upload an image.' : 'Could not open Chrome on the computer running Kamus.') })
+  .catch((e: Error) => { console.error(e); throw new AppError(503, 'NO_BROWSER', headless ? 'Chrome was not found on the computer running Pustaka. Install it, or upload an image.' : 'Could not open Chrome on the computer running Pustaka.') })
 const lastPage = (userId: number) => windows.get(userId)?.contexts().flatMap((c) => c.pages()).at(-1)
 
 export async function captureScreen(user: CurrentUser, screenId: number, body: unknown) {
@@ -56,7 +56,7 @@ export async function captureScreen(user: CurrentUser, screenId: number, body: u
     return { id: v.id, versionNo: v.versionNo, found }
   }
 
-  if (input.from !== 'url' && !canOpenWindow) throw badRequest('The Chrome window only works when Kamus runs on your laptop.')
+  if (input.from !== 'url' && !canOpenWindow) throw badRequest('The Chrome window only works when Pustaka runs on your laptop.')
   if (input.from === 'open') {
     const url = pageUrl(screen.app.baseUrl, input.url)
     let page = lastPage(user.id)

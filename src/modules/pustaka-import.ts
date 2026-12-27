@@ -5,19 +5,19 @@ import { db, inTx } from '@/lib/db'
 import { AppError, badRequest } from '@/lib/errors'
 import { audit, markReaching } from './audit'
 import { assertNoSecret, create, find, patch } from './crud'
-import { byPrefix, cleanPath, type FileMarker, type FileStep, gatewayKey, isNextAuth, low, parseCall, readFiles, routeKey, serviceKey } from './kamus-file'
+import { byPrefix, cleanPath, type FileMarker, type FileStep, gatewayKey, isNextAuth, low, parseCall, readFiles, routeKey, serviceKey } from './pustaka-file'
 import { fieldsOf, type Kind, RULE, schemaFor, STEP_TYPES, traceSaveSchema } from './kinds'
 import { normalizePath } from './path'
 import { saveTraceSteps, traceSteps } from './trace-steps'
 
 type Data = Record<string, any>
 const GROUPS = ['Service', 'Table', 'Event', 'API', 'Event receiver', 'Role', 'Page', 'Flow'] as const
-export type KamusItem = {
+export type PustakaItem = {
   key: string; group: (typeof GROUPS)[number]; name: string; tech: string
   /** new: belum ada. fill: ada, bagian yang kosong dilengkapi. same: tidak ada yang perlu ditulis. skip: tidak bisa disimpan. */
   status: 'new' | 'fill' | 'same' | 'skip'; adds: string[]; notes: string[]
 }
-export type KamusPreview = { app: { id: number; name: string } | null; warning: string | null; items: KamusItem[]; bad: string[]; unknown: { about: string | null; reason: string | null; source: string | null }[] }
+export type PustakaPreview = { app: { id: number; name: string } | null; warning: string | null; items: PustakaItem[]; bad: string[]; unknown: { about: string | null; reason: string | null; source: string | null }[] }
 
 /** Awalan kode service penampung untuk API yang pemiliknya belum diketahui. */
 const HOLD = 'belum-dipastikan-'
@@ -25,8 +25,8 @@ const HOLD = 'belum-dipastikan-'
 const endsWith = (long: string, short: string) => long !== short && long.endsWith(short) && short.split('/').filter((s) => s && s !== '{}').length >= 2
 
 const inputSchema = z.object({ appId: z.number().int().positive().nullish(), texts: z.array(z.string().min(1)).min(1).max(20) })
-export const previewKamus = (user: CurrentUser, body: unknown) => { const i = inputSchema.parse(body); return walk(user, i.texts, i.appId ?? null, null) }
-export async function applyKamus(user: CurrentUser, body: unknown) {
+export const previewPustaka = (user: CurrentUser, body: unknown) => { const i = inputSchema.parse(body); return walk(user, i.texts, i.appId ?? null, null) }
+export async function applyPustaka(user: CurrentUser, body: unknown) {
   const i = inputSchema.extend({ keys: z.array(z.string().max(1200)).max(20_000) }).parse(body)
   const chosen = new Set(i.keys)
   const items = (await walk(user, i.texts, i.appId ?? null, chosen)).items.filter((x) => chosen.has(x.key))
@@ -38,7 +38,7 @@ export async function applyKamus(user: CurrentUser, body: unknown) {
  * Isi yang sudah ada tidak pernah ditimpa, jadi berkas yang sama aman diimport berulang kali.
  * ponytail: satu transaksi per data dan seluruh kunci dimuat ke memori; pindahkan ke antrean bila berkasnya sampai ribuan API.
  */
-async function walk(user: CurrentUser, texts: string[], wantedApp: number | null, chosen: Set<string> | null): Promise<KamusPreview> {
+async function walk(user: CurrentUser, texts: string[], wantedApp: number | null, chosen: Set<string> | null): Promise<PustakaPreview> {
   assertCan(canEditShared(user))
   const file = readFiles(texts)
   const ofApp = file.screens.length + file.flows.length + file.roles.length > 0
@@ -86,15 +86,15 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
   const guessedSvc = new Set(sv.filter((s) => s.label === s.code && !s.ownerTeam).map((s) => s.id))
 
   // ---- pencatatan
-  const items = new Map<string, KamusItem>()
-  const item = (group: KamusItem['group'], id: string, name: string, tech: string): KamusItem => {
+  const items = new Map<string, PustakaItem>()
+  const item = (group: PustakaItem['group'], id: string, name: string, tech: string): PustakaItem => {
     const key = `${group}:${low(id)}`
     if (!items.has(key)) items.set(key, { key, group, name, tech, status: 'same', adds: [], notes: [] })
     return items.get(key)!
   }
   let fake = 1_000_000_000
   const isFake = (id: number) => id > 1_000_000_000
-  const attempt = async (it: KamusItem, fn: () => Promise<void>, partial = false) => {
+  const attempt = async (it: PustakaItem, fn: () => Promise<void>, partial = false) => {
     if ((chosen && !chosen.has(it.key)) || it.status === 'skip') return
     try { await fn() } catch (e) {
       const text = e instanceof AppError ? e.message : e instanceof ZodError ? `${e.issues[0].path.join('.')}: ${e.issues[0].message}` : e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002' ? 'This already exists.' : null
@@ -103,7 +103,7 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
       if (!partial) it.status = 'skip'
     }
   }
-  const adding = (it: KamusItem, what: string[]) => { it.adds.push(...what); if (it.status === 'same') it.status = 'fill' }
+  const adding = (it: PustakaItem, what: string[]) => { it.adds.push(...what); if (it.status === 'same') it.status = 'fill' }
   const insert = async (kind: Kind, body: Data) => {
     if (chosen) return (await create(user, kind, body)).id
     schemaFor(kind, 'create').parse(body)
@@ -112,7 +112,7 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
   }
   const update = async (kind: Kind, row: Data, change: Data) => { assertNoSecret(change.request, change.response, change.payload); if (chosen) await patch(user, kind, row.id, { version: row.version, ...change }) }
   /** Buat bila belum ada, lengkapi bila ada yang kosong. `auto` adalah nama sementara buatan import, boleh diganti. */
-  const put = async (it: KamusItem, kind: Kind, old: Ref | undefined, body: Data, auto?: string): Promise<number> => {
+  const put = async (it: PustakaItem, kind: Kind, old: Ref | undefined, body: Data, auto?: string): Promise<number> => {
     if (!old) { it.status = 'new'; return insert(kind, body) }
     if (!alive(old)) throw badRequest('It is archived. An admin can restore it in Users & archive.')
     if (isFake(old.id)) return old.id
@@ -254,14 +254,14 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
     })
     return { it, id: rowId }
   }
-  const placed = new Map<(typeof fileEndpoints)[number], { it: KamusItem; id: number }>()
+  const placed = new Map<(typeof fileEndpoints)[number], { it: PustakaItem; id: number }>()
   for (const e of fileEndpoints) placed.set(e, await putEndpoint(e))
   for (const c of calls) if (!findEndpoint(c.service, c.call)) {
     const { it } = await putEndpoint({ service: c.service, method: c.call.method, path: c.call.path, label: null, fromCall: true })
     if (!chosen && !it.notes.length && c.service !== holder) it.notes.push(`Mentioned in ${c.who} without details. Importing from the ${c.service} code will fill them in.`)
   }
 
-  const putTrace = async (it: KamusItem, owner: { kind: 'endpoints' | 'event-consumers'; id: number }, steps: FileStep[], serviceId: number) => {
+  const putTrace = async (it: PustakaItem, owner: { kind: 'endpoints' | 'event-consumers'; id: number }, steps: FileStep[], serviceId: number) => {
     if (!steps.length || (!isFake(owner.id) && (await traceSteps(db, owner)).length)) return
     const rows = steps.map((s, i) => {
       const call = s.type === 'call' ? parseCall(s.endpoint?.endpoint) : null
