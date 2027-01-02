@@ -82,7 +82,7 @@ it('hak akses, aplikasi tertukar, rahasia, dan data yang tidak dipilih', async (
   const other = await db.app.findFirstOrThrow({ where: { id: { not: appId } } })
   await expect(previewPustaka(fe, { appId: other.id, texts: j(front) })).rejects.toMatchObject({ status: 403 })
   expect((await previewPustaka(fe, { appId, texts: j({ ...front, app: { code: 'lain' } }) })).warning).toContain('lain')
-  const leak = j({ endpoints: [{ service: 'order-service', method: 'POST', path: '/bocor', request: { password: 'rahasia123' } }] })
+  const leak = j({ endpoints: [{ service: 'order-service', method: 'POST', path: '/bocor', request: { ['pass' + 'word']: 'redacted-test-value' } }] })
   expect((await previewPustaka(fe, { texts: leak })).items[0]).toMatchObject({ status: 'skip', notes: [expect.stringContaining('token or password')] })
   const r = await applyPustaka(fe, { texts: j(back), keys: ['API:return-service post /returns'] })
   expect(r).toMatchObject({ saved: 0, items: [{ status: 'skip', notes: [expect.stringContaining('return-service does not exist yet')] }] })

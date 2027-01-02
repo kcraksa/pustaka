@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test'
 
 // Data uji dibuat ulang di database terpisah; login lokal hanya ada di `next dev`.
-const url = process.env.TEST_DATABASE_URL ?? 'mysql://kamus:kamus@127.0.0.1:3317/kamus_test'
+const url = process.env.TEST_DATABASE_URL ?? 'mysql://pustaka:pustaka@127.0.0.1:3317/pustaka_test'
 process.env.DATABASE_URL = url
 export default defineConfig({
   testDir: 'tests/e2e', workers: 1, timeout: 45_000, expect: { timeout: 10_000 },

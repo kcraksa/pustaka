@@ -4,7 +4,7 @@
 
 <p align="center">Satu tempat untuk melihat apa yang terjadi setelah tombol ditekan, dan apa yang kena kalau sesuatu diubah.</p>
 
-*Pustaka* berarti kitab atau buku dalam bahasa Jawa. Aplikasi ini mendokumentasikan halaman, flow, API, aturan, tabel, dan event dari aplikasi-aplikasi internal, dengan screenshot sebagai pintu masuknya.
+*Pustaka* berarti kitab atau buku dalam bahasa Jawa. Aplikasi ini membantu tim mendokumentasikan halaman, flow, API, aturan, tabel, dan event, dengan screenshot sebagai pintu masuknya. Data pada seed dan panduan adalah contoh fiktif.
 
 ## Daftar isi
 
@@ -19,7 +19,7 @@
 - [Tes](#tes)
 - [Ambil screenshot](#ambil-screenshot)
 - [Import pustaka.json](#import-pustakajson)
-- [Deploy ke AKS](#deploy-ke-aks)
+- [Deploy](#deploy)
 - [Kalau bermasalah](#kalau-bermasalah)
 
 ## Fitur
@@ -82,7 +82,6 @@ pnpm dev                    # http://localhost:3000, masuk lewat "Local sign-in"
 
 Tanpa `AZURE_STORAGE_ACCOUNT`, screenshot disimpan di `.data/`. Login lokal hanya ada di `pnpm dev`.
 
-Database lokal masih bernama `kamus` (nama lama aplikasi) supaya volume Docker yang sudah ada tetap terpakai.
 
 ## Konfigurasi
 
@@ -93,7 +92,7 @@ Semua lewat environment variable. Contohnya ada di `.env.example`.
 | `DATABASE_URL` | ya | Koneksi MySQL |
 | `AUTH_SECRET` | ya | Kunci sesi Auth.js, harus sama di semua pod |
 | `AUTH_URL` | ya | Alamat aplikasi |
-| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | di server | Login Microsoft (single tenant) |
+| `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET` | opsional | Login Microsoft Entra untuk tenant yang dikonfigurasi |
 | `ADMIN_OIDS` | di server | Object ID admin pertama, pisahkan dengan koma |
 | `ACCESS_CONTACT` | tidak | Kontak yang tampil saat akses ditolak |
 | `AZURE_STORAGE_ACCOUNT`, `AZURE_STORAGE_CONTAINER` | di server | Penyimpanan screenshot lewat Workload Identity |
@@ -123,19 +122,17 @@ src/lib/          akses, database, sesi, error
 prisma/           schema, migrasi, seed
 scripts/          capture.ts
 tests/            unit, integration, e2e
-k8s/              manifest deploy
-contoh/           contoh berkas pustaka.json
 ```
 
 Route `/api/[kind]` menangani CRUD untuk semua jenis data; daftarnya ada di `src/modules/kinds.ts`. Data tidak dihapus permanen lewat aplikasi, melainkan diarsipkan dan bisa dipulihkan. Perubahan dicatat di tabel `audit_logs`.
 
 ## Tes
 
-Tes integrasi dan e2e memakai database terpisah `kamus_test`, yang isinya dihapus setiap kali tes jalan. Buat sekali:
+Tes integrasi dan e2e memakai database terpisah `pustaka_test`, yang isinya dihapus setiap kali tes jalan. Buat sekali:
 
 ```sh
-docker compose exec db mysql -uroot -proot -e "CREATE DATABASE kamus_test CHARACTER SET utf8mb4; GRANT ALL ON kamus_test.* TO 'kamus'@'%'"
-DATABASE_URL=mysql://kamus:kamus@127.0.0.1:3317/kamus_test pnpm db:migrate
+docker compose exec db mysql -uroot -proot -e "CREATE DATABASE pustaka_test CHARACTER SET utf8mb4; GRANT ALL ON pustaka_test.* TO 'pustaka'@'%'"
+DATABASE_URL=mysql://pustaka:pustaka@127.0.0.1:3317/pustaka_test pnpm db:migrate
 ```
 
 ```sh
@@ -156,8 +153,8 @@ Dari web: tombol **Add page**, langkah Screenshot. Pustaka membuka alamatnya den
 Dari terminal, untuk banyak layar sekaligus atau untuk Pustaka di server. Token dibuat di langkah Screenshot, pilihan "Command line", berlaku 30 hari. Tanda dicocokkan lewat `data-testid`, lalu atribut `name`, lalu tulisan yang tampil. Yang tidak ketemu atau meragukan masuk daftar tanda yang belum ditempatkan.
 
 ```sh
-pnpm capture --staging https://staging.contoh --login --channel chrome   # sekali, sesi disimpan lokal
-PUSTAKA_TOKEN=... pnpm capture --pustaka https://pustaka.contoh --staging https://staging.contoh --screens 12:/orders/new --channel chrome
+pnpm capture --staging https://staging.example.test --login --channel chrome   # sekali, sesi disimpan lokal
+PUSTAKA_TOKEN=... pnpm capture --pustaka https://pustaka.example.test --staging https://staging.example.test --screens 12:/items/new --channel chrome
 ```
 
 Pakai data uji di staging. Jangan ada data pelanggan, token, atau password di screenshot maupun contoh request/response.
@@ -168,23 +165,15 @@ Hasil AI yang membaca kode repo aplikasi. Bentuk berkasnya ada di `src/modules/p
 
 - Boleh beberapa berkas sekaligus, dan urutannya bebas. API yang disebut tetapi belum terdaftar dibuatkan dulu, lalu dilengkapi oleh berkas dari repo pemiliknya.
 - Yang sudah ada tidak pernah ditimpa, hanya bagian kosongnya yang dilengkapi. Mengimport berkas yang sama dua kali tidak mengubah apa pun.
-- Nama service diambil dari bagian pertama path bila tidak ditulis: `/order/...` dan `/order-staging/...` adalah service `order`. `/api/auth/...` (NextAuth) masuk ke service frontend aplikasinya. Sisanya masuk "service belum dipastikan" sampai berkas backend-nya diimport.
+- Nama service diambil dari bagian pertama path bila tidak ditulis: `/catalog/...` dan `/catalog-preview/...` adalah service `catalog`. `/api/auth/...` (NextAuth) masuk ke service frontend aplikasinya. Sisanya masuk "service belum dipastikan" sampai berkas backend-nya diimport.
 - Flow masuk sebagai Draft.
-- Promptnya ada di dialog import. Contoh berkas: `contoh/tractogo.pustaka.json`.
+- Promptnya ada di dialog import. Tinjau dan bersihkan berkas hasil ekspor dari aplikasi Anda sebelum dibagikan.
 
-## Deploy ke AKS
+## Deploy
 
-1. App registration Entra (single tenant), callback `https://HOST/api/auth/callback/microsoft-entra-id`.
-2. Container Blob privat, dan managed identity dengan role Storage Blob Data Contributor yang dihubungkan ke service account `pustaka`.
-3. Secret Kubernetes `pustaka`: `DATABASE_URL`, `AUTH_SECRET`, `ENTRA_CLIENT_SECRET`.
-4. Build dua image:
-   ```sh
-   docker build -t REGISTRY/pustaka:TAG .
-   docker build --target migrate -t REGISTRY/pustaka-migrate:TAG .
-   ```
-5. Ganti nilai `GANTI_*` di `k8s/`, lalu arahkan Argo CD ke folder itu. Migrasi jalan sebelum versi baru naik.
+Bangun image dengan `docker build -t pustaka:TAG .`, lalu jalankan di platform container pilihan Anda. Sediakan database MySQL, `DATABASE_URL`, `AUTH_SECRET`, dan `AUTH_URL` melalui konfigurasi deployment. Login Microsoft Entra dan penyimpanan Azure Blob dapat diaktifkan dengan variabel pada tabel konfigurasi; gunakan nilai milik lingkungan Anda sendiri dan simpan rahasia di secret manager platform.
 
-Admin pertama diambil dari `ADMIN_OIDS`. Pemeriksaan pod: `/healthz` (proses hidup) dan `/readyz` (database terjangkau).
+Jalankan `pnpm db:migrate` sebagai langkah deployment sebelum mengalihkan traffic ke versi baru. Admin pertama diambil dari `ADMIN_OIDS`. Endpoint pemeriksaan: `/healthz` (proses hidup) dan `/readyz` (database terjangkau).
 
 ## Kalau bermasalah
 
@@ -193,7 +182,7 @@ Admin pertama diambil dari `ADMIN_OIDS`. Pemeriksaan pod: `/healthz` (proses hid
 | "Sign-in is not set up yet" | Variabel `ENTRA_*` atau `AUTH_SECRET` belum diisi |
 | Daftar user lokal kosong | Jalankan `pnpm db:seed` |
 | "Chrome was not found" | Pasang Chrome di komputer yang menjalankan Pustaka, atau unggah gambarnya |
-| Tes integrasi gagal terhubung | Jalankan `docker compose up -d --wait` dan buat database `kamus_test` |
+| Tes integrasi gagal terhubung | Jalankan `docker compose up -d --wait` dan buat database `pustaka_test` |
 
 ## Record a flow (tanpa AI)
 
