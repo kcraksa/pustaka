@@ -193,7 +193,7 @@ const positionsIn = async (tx: Tx, r: Data) => {
   return (r.positions ?? []).filter((p: Data) => p.screenVersionId === v?.id)
 }
 
-/** Tabel "Perlu dicek ulang" di FSD. Nama biasa dan penjelasan tidak memicu apa pun. */
+/** Tabel "Perlu dicek ulang". Nama biasa dan penjelasan tidak memicu apa pun. */
 async function restale(tx: Tx, kind: Kind, before: Row | null, after: Row) {
   const changed = (keys: string[]) => !before || before.status !== after.status || pick(before, keys) !== pick(after, keys)
   if (kind === 'flows' && before && changed(['steps'])) await markStale(tx, [after.id], ['FE'])
@@ -278,7 +278,7 @@ export async function archive(user: CurrentUser, kind: Kind, id: number, input: 
   return inTx(async (tx) => {
     const before = await find(tx, kind, id)
     const appId = appIdOf(kind, before)
-    // SRS: mengarsipkan milik admin. Pengecualian: tanda, karena FSD memintanya dari editor saat ganti screenshot.
+    // Pengarsipan milik admin. Tanda juga dapat diarsipkan editor saat mengganti screenshot.
     if (kind === 'markers') assertWrite(user, kind, appId)
     else assertCan(user.isAdmin, 'Only admins can archive this.')
     if (before.status === 'archived') throw conflict('ARCHIVED', 'This is already archived.')

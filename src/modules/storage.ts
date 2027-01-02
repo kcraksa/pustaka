@@ -5,7 +5,7 @@ import { ContainerClient } from '@azure/storage-blob'
 
 const account = process.env.AZURE_STORAGE_ACCOUNT
 let client: ContainerClient | undefined
-/** Workload Identity di AKS; tidak ada access key yang disimpan. */
+/** Default Azure credential; tidak ada access key yang disimpan. */
 const container = () => (client ??= new ContainerClient(`https://${account}.blob.core.windows.net/${process.env.AZURE_STORAGE_CONTAINER || 'screenshots'}`, new DefaultAzureCredential()))
 
 const DIR = join(process.cwd(), '.data', 'screenshots')
