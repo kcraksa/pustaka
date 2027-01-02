@@ -24,7 +24,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const capture = typeof positions === 'string' ? captureSchema.parse(JSON.parse(positions)) : undefined
     const seen = form.get('elements')
     const elements = typeof seen === 'string' ? elementsSchema.parse(JSON.parse(seen)) : undefined
-    return Response.json(await uploadVersion(user, id, Buffer.from(await file.arrayBuffer()), capture, elements), { status: 201 })
+    return Response.json(await uploadVersion(user, id, Buffer.from(await file.arrayBuffer()), capture, elements, form.get('onlyFirst') === '1'), { status: 201 })
   } catch (e) {
     return errorResponse(e)
   }

@@ -122,3 +122,17 @@ it('service tidak ditulis: diambil dari prefix, sisanya ditampung, dan sambungan
   expect(await db.service.count({ where: { code: { startsWith: 'belum' } } })).toBe(0)
   expect((await previewPustaka(fe, { appId, texts: j({ screens: [{ name: 'S', route: '/s2', markers: [{ label: 'A' }] }] }) })).warning).toContain('no APIs')
 })
+
+it('recording: marker references preserve repeated flow actions and first image never replaces an existing version', async () => {
+  const texts = j({screens:[{name:'Recorded',route:'/recorded',markers:[{label:'Save',kind:'button',testId:'save'}]}],flows:[{name:'Recorded flow',steps:[{key:'a',screen:'/recorded',label:'Save',markerRefs:['button:test:save']},{key:'b',screen:'/recorded',label:'Save again',markerRefs:['button:test:save']}]}]})
+  const {keys}=await all(texts);await applyPustaka(fe,{appId,texts,keys})
+  const flow=await db.flow.findFirstOrThrow({where:{name:'Recorded flow'},include:{steps:{orderBy:{seq:'asc'},include:{markers:true}}}})
+  expect(flow.steps.map(s=>s.label)).toEqual(['Save','Save again'])
+  expect(flow.steps[0].markers).toHaveLength(1)
+  expect(flow.steps[0].markers[0].markerId).toBe(flow.steps[1].markers[0].markerId)
+  const img=await sharp({create:{width:20,height:20,channels:3,background:'#fff'}}).png().toBuffer()
+  const id=flow.steps[0].screenId
+  await uploadVersion(fe,id,img,{},[],true)
+  await expect(uploadVersion(fe,id,img,{},[],true)).rejects.toThrow(/already exists/)
+  expect(await db.screenVersion.count({where:{screenId:id}})).toBe(1)
+})
