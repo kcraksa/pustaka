@@ -380,7 +380,7 @@ test('jalur Isi Pustaka: alamat web, screenshot utuh, cURL, sampai flow, tanpa p
   await page.getByRole('combobox', { name: 'API 1', exact: true }).click()
   await page.getByRole('option', { name: '+ New API' }).click()
   const d = page.getByRole('dialog')
-  await d.getByLabel('cURL command').fill(`curl '${origin}/api/returns/12/cancel' -X POST -H 'Authorization: Bearer rahasia123' --data-raw '{"reason":"Budi salah pesan","qty":2}'`)
+  await d.getByLabel('cURL command').fill(`curl '${origin}/api/returns/12/cancel' -X POST -H 'Authorization: Bearer test-value' --data-raw '{"reason":"Budi salah pesan","qty":2}'`)
   await expect(d.getByText('Filled in: POST /api/returns/:id/cancel.')).toBeVisible()
   await choose(page, 'Service', 'order-service')
   await d.getByRole('button', { name: 'Save' }).click()
