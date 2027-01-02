@@ -76,6 +76,36 @@ export async function uploadVersion(user: CurrentUser, screenId: number, file: B
   })
 }
 
+const stateSchema = z.object({ name: z.string().trim().min(1, 'is required').max(100), note: z.string().trim().max(1000).optional() })
+
+export async function addState(user: CurrentUser, screenId: number, file: Buffer, body: unknown) {
+  const { name, note } = stateSchema.parse(body)
+  const screen = await db.screen.findUnique({ where: { id: screenId } })
+  if (!screen) throw notFound('Page not found.')
+  assertCan(canEditApp(user, screen.appId), 'You are not an editor of this app.')
+  if (screen.status === 'archived') throw conflict('ARCHIVED', 'This page is archived.')
+  const image = await cleanImage(file)
+  const imageKey = `${randomUUID()}.webp`
+  await putImage(imageKey, image.data)
+  return inTx(async (tx) => {
+    const row = await tx.screenState.create({ data: { screenId, name, note: note || null, imageKey, width: image.width, height: image.height } })
+    await audit(tx, user, { appId: screen.appId, entity: 'screens', entityId: screenId, action: 'add-state', after: { name } })
+    await markScreen(tx, screenId)
+    return row
+  })
+}
+
+export async function removeState(user: CurrentUser, id: number) {
+  return inTx(async (tx) => {
+    const row = await tx.screenState.findUnique({ where: { id }, include: { screen: true } })
+    if (!row) throw notFound()
+    assertCan(canEditApp(user, row.screen.appId), 'You are not an editor of this app.')
+    await tx.screenState.delete({ where: { id } })
+    await audit(tx, user, { appId: row.screen.appId, entity: 'screens', entityId: row.screenId, action: 'remove-state', before: { name: row.name, note: row.note, imageKey: row.imageKey } })
+    await markScreen(tx, row.screenId)
+  })
+}
+
 export async function publishVersion(user: CurrentUser, id: number) {
   return inTx(async (tx) => {
     const v = await tx.screenVersion.findUnique({ where: { id }, include: { screen: true } })

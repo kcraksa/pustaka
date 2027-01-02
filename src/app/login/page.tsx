@@ -10,6 +10,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ e
   if (await currentUser()) redirect('/')
   const { error } = await searchParams
   const users = devLogin ? await db.user.findMany({ orderBy: { id: 'asc' } }) : []
+  console.log(users);
   const go = async (provider: string, data: Record<string, string>) => {
     'use server'
     try {

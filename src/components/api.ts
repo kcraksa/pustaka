@@ -4,7 +4,7 @@ export class ApiError extends Error {
   constructor(message: string, public code: string, public details?: any) { super(message) }
 }
 
-export async function send<T = any>(method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, body?: unknown): Promise<T> {
+export async function send<T = any>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', url: string, body?: unknown): Promise<T> {
   const form = body instanceof FormData
   const res = await fetch(url, { method, body: body === undefined ? undefined : form ? body : JSON.stringify(body), headers: body === undefined || form ? undefined : { 'Content-Type': 'application/json' } })
     .catch(() => { throw new ApiError('Can’t reach the server. Check your network or VPN, then try again.', 'NETWORK') })

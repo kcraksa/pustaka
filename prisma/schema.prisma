@@ -269,6 +269,7 @@ model Screen {
   versions       ScreenVersion[]
   markers        Marker[]
   steps          FlowStep[]
+  states         ScreenState[]
 
   @@unique([appId, route])
   @@map("screens")
@@ -289,6 +290,22 @@ model ScreenVersion {
 
   @@unique([screenId, versionNo])
   @@map("screen_versions")
+}
+
+/// Screenshot tambahan untuk kondisi lain dari halaman yang sama (error validasi, kosong, sukses). Tanpa tanda.
+model ScreenState {
+  id        Int      @id @default(autoincrement())
+  screenId  Int      @map("screen_id")
+  name      String   @db.VarChar(100)
+  note      String?  @db.VarChar(1000)
+  imageKey  String   @map("image_key") @db.VarChar(100)
+  width     Int
+  height    Int
+  createdAt DateTime @default(now()) @map("created_at")
+  screen    Screen   @relation(fields: [screenId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([screenId, name])
+  @@map("screen_states")
 }
 
 model Marker {

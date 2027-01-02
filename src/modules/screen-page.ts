@@ -10,7 +10,7 @@ import { markerViews } from './marker-view'
 /** Isi halaman layar; dipakai juga oleh jalur pengisian. */
 export async function screenPage(id: number, user: CurrentUser) {
   const [s, g] = await Promise.all([
-    db.screen.findUnique({ where: { id }, include: { app: true, versions: { orderBy: { versionNo: 'desc' } }, markers: { orderBy: { id: 'asc' }, include: MARKER_INCLUDE } } }),
+    db.screen.findUnique({ where: { id }, include: { app: true, versions: { orderBy: { versionNo: 'desc' } }, markers: { orderBy: { id: 'asc' }, include: MARKER_INCLUDE }, states: { orderBy: { id: 'asc' } } } }),
     loadGraph(db),
   ])
   if (!s) return null

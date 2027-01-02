@@ -3,8 +3,8 @@ import Link from 'next/link'
 import type { Trace, TraceNode } from '@/modules/graph'
 import { type DEdge, Diagram, type DNode } from './diagram'
 
-const KIND: Record<TraceNode['kind'], string> = { endpoint: 'API', consumer: 'Event receiver', rule: 'Rule', read: 'Read table', write: 'Write table', event: 'Send event', external: 'External system' }
-const TONE: Record<TraceNode['kind'], string> = { endpoint: 'api', consumer: 'event', rule: 'rule', read: 'data', write: 'data', event: 'event', external: 'other' }
+export const KIND: Record<TraceNode['kind'], string> = { endpoint: 'API', consumer: 'Event receiver', rule: 'Rule', read: 'Read table', write: 'Write table', event: 'Send event', external: 'External system' }
+export const TONE: Record<TraceNode['kind'], string> = { endpoint: 'api', consumer: 'event', rule: 'rule', read: 'data', write: 'data', event: 'event', external: 'other' }
 export const STOP = { seen: 'Already shown above', depth: 'Cut off here' }
 
 export type TraceItem = { id: string; from?: { title: string; sub: string }; lit?: boolean; trace: Trace }

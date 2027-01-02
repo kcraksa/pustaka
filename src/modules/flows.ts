@@ -39,6 +39,7 @@ export async function flowDetail(id: number) {
             include: {
               app: true,
               versions: { where: { state: 'current' } },
+              states: { orderBy: { id: 'asc' } },
               markers: { where: { status: 'active' }, orderBy: { id: 'asc' }, include: MARKER_INCLUDE },
             },
           },
