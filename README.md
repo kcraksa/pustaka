@@ -73,7 +73,7 @@ Butuh Node 22+, pnpm, dan Docker (atau MySQL 8 sendiri).
 
 ```sh
 pnpm install
-cp .env.example .env        # isi AUTH_SECRET: openssl rand -base64 32
+cp .env.example .env        # isi kredensial lokal dan AUTH_SECRET
 docker compose up -d --wait
 pnpm db:migrate
 pnpm db:seed                # data contoh. MENGHAPUS isi database dulu; menolak host selain localhost
@@ -128,11 +128,19 @@ Route `/api/[kind]` menangani CRUD untuk semua jenis data; daftarnya ada di `src
 
 ## Tes
 
-Tes integrasi dan e2e memakai database terpisah `pustaka_test`, yang isinya dihapus setiap kali tes jalan. Buat sekali:
+Tes integrasi dan e2e memakai database terpisah `pustaka_test`, yang isinya dihapus setiap kali tes jalan. Isi `TEST_DATABASE_URL` di `.env` dengan URL database lokal Anda. Buat database dan beri akses user database lewat prompt MySQL:
 
 ```sh
-docker compose exec db mysql -uroot -proot -e "CREATE DATABASE pustaka_test CHARACTER SET utf8mb4; GRANT ALL ON pustaka_test.* TO 'pustaka'@'%'"
-DATABASE_URL=mysql://pustaka:pustaka@127.0.0.1:3317/pustaka_test pnpm db:migrate
+docker compose exec db mysql -uroot -p
+```
+
+Di prompt MySQL, jalankan `CREATE DATABASE pustaka_test CHARACTER SET utf8mb4;` dan `GRANT ALL ON pustaka_test.* TO 'pustaka'@'%';`. Untuk migrasi database tes:
+
+```sh
+set -a
+. ./.env
+set +a
+DATABASE_URL="$TEST_DATABASE_URL" pnpm db:migrate
 ```
 
 ```sh
