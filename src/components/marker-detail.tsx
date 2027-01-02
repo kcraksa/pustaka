@@ -33,8 +33,7 @@ export function MarkerDetail({ m, traces }: { m: MarkerView; traces: Record<numb
         const own = traces[u.endpointId]?.children ?? []
         const rules = own.filter((c) => c.kind === 'rule'), data = own.filter((c) => c.kind === 'read' || c.kind === 'write'), fails = own.filter((c) => c.onFailure)
         return (
-          <dl key={i} style={{ borderTop: '1px solid var(--line)', paddingTop: '.75rem' }}>
-            <dt>API</dt><dd><Link href={`/endpoints/${u.endpointId}`}>{u.label}</Link><br /><code>{u.tech}</code></dd>
+          <section key={i} className="marker-api"><h3><Link href={`/endpoints/${u.endpointId}`}>{u.label}</Link></h3><div className="api-path"><span className="method" data-method={u.tech.split(" ")[0]}>{u.tech.split(" ")[0]}</span><code>{u.tech.slice(u.tech.indexOf(" ")+1)}</code></div><dl>
             <dt>When</dt><dd>{TRIGGERS[u.triggerType]}</dd>
             <dt>Service</dt><dd>{u.serviceLabel}<br /><code>{u.service}</code></dd>
             <dt>Rules</dt><dd>{rules.length ? rules.map((r) => <div key={r.key}>{r.title}</div>) : <span className="quiet">None yet</span>}</dd>
@@ -46,7 +45,7 @@ export function MarkerDetail({ m, traces }: { m: MarkerView; traces: Record<numb
               <details><summary>Response</summary>{u.response ? <pre tabIndex={0}>{u.response}</pre> : <Unknown />}</details>
               <details><summary>cURL</summary><CurlBox service={u.service} api={{ method: u.tech.split(' ')[0], path: u.tech.slice(u.tech.indexOf(' ') + 1), request: u.request }} /></details>
             </dd>
-          </dl>
+          </dl></section>
         )
       })}
     </div>

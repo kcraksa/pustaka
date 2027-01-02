@@ -1,4 +1,4 @@
-/* Data karangan dari contoh di PRD dan FSD. Hanya untuk lokal dan uji: menghapus isi database lebih dulu. */
+/* Data demo fiktif untuk lokal saja. Seed menghapus isi database lebih dulu. */
 import sharp from 'sharp'
 import type { CurrentUser } from '../src/lib/access'
 import { db } from '../src/lib/db'

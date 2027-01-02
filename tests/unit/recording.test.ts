@@ -1,0 +1,14 @@
+import { describe, expect, it } from 'vitest'
+import { recordingSchema, reviewRecording, recordingDocument, type Recording } from '../../src/modules/recording'
+const origin='https://staging.example.com'
+const target={label:'Save',testId:'save',name:'',tag:'button'}
+const base:Recording={version:1,name:'Order',origin,actions:[{id:1,type:'page',route:'/orders',t:0},{id:2,type:'click',route:'/orders',target,t:100},{id:3,type:'click',route:'/orders',target,t:200},{id:4,type:'page',route:'/complete',t:5000}],requests:[],shots:[]}
+describe('recording',()=>{
+  it('keeps raw events and suggests only rapid repeats without an observed request',()=>{const r=reviewRecording(base);expect([...r.duplicate]).toEqual([3]);expect(r.actions).toHaveLength(4);expect(base.actions).toHaveLength(4)})
+  it('does not suppress a repeat with a request',()=>{const r={...base,requests:[{origin,path:'/orders',route:'/orders',method:'POST' as const,t:150,status:201}]};expect(reviewRecording(r).duplicate.size).toBe(0)})
+  it('does not suppress field edits',()=>{const r={...base,actions:base.actions.map(a=>a.type==='click'?{...a,type:'field' as const}:a)};expect(reviewRecording(r).duplicate.size).toBe(0)})
+  it('keeps selected actions in order and reuses the same marker across steps',()=>{const doc=recordingDocument(base,'Order',new Set([1,2,3,4]),{});expect(doc.screens).toHaveLength(2);expect(doc.screens[0].markers).toHaveLength(1);expect(doc.flows[0].steps.map(s=>s.label)).toEqual([null,'Save','Save',null]);expect(doc.flows[0].steps[1].markerRefs).toEqual(doc.flows[0].steps[2].markerRefs)})
+  it('does not infer API relationships from timing',()=>{const r={...base,requests:[{origin,path:'/order',route:'/orders',method:'POST' as const,t:120,status:200}]};const doc=recordingDocument(r,'Order',new Set([1,2,4]),{0:{include:true,actionId:null}});expect(doc.endpoints).toHaveLength(1);expect(doc.screens[0].markers[0].usages).toEqual([]);const linked=recordingDocument(r,'Order',new Set([1,2,4]),{0:{include:true,actionId:2}});expect(linked.screens[0].markers[0].usages[0].endpoint).toBe('POST /order')})
+  it('rejects query strings and duplicate action IDs, strips raw bodies',()=>{expect(recordingSchema.safeParse({...base,actions:[{...base.actions[0],route:'/orders?token=123'}]}).success).toBe(false);expect(recordingSchema.safeParse({...base,actions:[base.actions[0],base.actions[0]]}).success).toBe(false);const parsed=recordingSchema.parse({...base,actions:base.actions.map(a=>({...a,value:'secret'}))});expect(parsed.actions[0]).not.toHaveProperty('value')})
+  it('requires explicit service codes for ambiguous selected API origins',()=>{const q={origin,path:'/order',route:'/orders',method:'POST' as const,t:120,status:200};const r={...base,requests:[q,{...q,origin:'https://other.example.com'}]};expect(()=>recordingDocument(r,'Order',new Set([1,2]),{0:{include:true,actionId:null},1:{include:true,actionId:null}})).toThrow(/service names/)} )
+})

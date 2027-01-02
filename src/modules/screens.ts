@@ -28,11 +28,12 @@ export async function cleanImage(input: Buffer) {
   }
 }
 
-export async function uploadVersion(user: CurrentUser, screenId: number, file: Buffer, capture?: CapturePositions, elements: Elements = []) {
+export async function uploadVersion(user: CurrentUser, screenId: number, file: Buffer, capture?: CapturePositions, elements: Elements = [], onlyFirst = false) {
   const screen = await db.screen.findUnique({ where: { id: screenId } })
   if (!screen) throw notFound('Page not found.')
   assertCan(canEditApp(user, screen.appId), 'You are not an editor of this app.')
   if (screen.status === 'archived') throw conflict('ARCHIVED', 'This page is archived.')
+  if (onlyFirst && await db.screenVersion.count({where:{screenId}})) throw conflict('DUPLICATE', 'A screenshot already exists; use the page editor to replace it.')
   const image = await cleanImage(file)
   const imageKey = `${randomUUID()}.webp`
   // Sebelum transaksi: bila database gagal, yang tersisa hanya file yatim, bukan versi tanpa gambar.
@@ -42,6 +43,7 @@ export async function uploadVersion(user: CurrentUser, screenId: number, file: B
     // Kunci baris screen, supaya dua upload bersamaan tidak berebut nomor versi.
     await tx.$queryRaw`SELECT id FROM screens WHERE id = ${screenId} FOR UPDATE`
     const versions = await tx.screenVersion.findMany({ where: { screenId }, orderBy: { versionNo: 'desc' }, include: { positions: true } })
+    if (onlyFirst && versions.length) throw conflict('DUPLICATE', 'A screenshot already exists; use the page editor to replace it.')
     const current = versions.find((v) => v.state === 'current')
     const markers = await tx.marker.findMany({ where: { screenId, status: 'active' }, select: { id: true, testId: true, shape: true, kind: true, matchText: true, matchName: true } })
     await tx.screenVersion.updateMany({ where: { screenId, state: 'review' }, data: { state: 'old' } })

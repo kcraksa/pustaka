@@ -47,7 +47,7 @@ const ROWS = {
   screens: z.object({ name: req(200), route: req(500), markers: many(marker) }),
   flows: z.object({
     name: req(200), goal: opt(1000), startCondition: opt(500), endCondition: opt(500), roles: access,
-    steps: many(z.object({ key: req(40), screen: req(500), label: opt(200) })), branches: many(z.object({ from: req(40), condition: req(500), to: opt(40), result: opt(500) })),
+    steps: many(z.object({ key: req(40), screen: req(500), label: opt(200), markerRefs: many(req(420)) })), branches: many(z.object({ from: req(40), condition: req(500), to: opt(40), result: opt(500) })),
   }),
   unknown: z.object({ about: opt(300), reason: opt(500), source: opt(300) }),
 }
@@ -59,6 +59,7 @@ export type FileMarker = z.infer<typeof marker>
 /** Hash adalah bagian dari route di sebagian aplikasi, sedangkan normalizePath membuangnya. */
 export const routeKey = (r: string) => (r.includes('#') ? r.toLowerCase() : normalizePath(r))
 export const low = (s: string) => s.trim().toLowerCase()
+export const markerRef = (m: {kind: string; label: string; testId?: string | null; match?: {name?: string | null} | null}) => `${m.kind}:${m.testId ? `test:${m.testId}` : m.match?.name ? `name:${m.match.name}` : `label:${low(m.label)}`}`
 /** "${API_URL}/orders/${order.id}?x=1" -> "/orders/:id" */
 export function cleanPath(raw: string): string {
   const p = raw.trim().replace(/^https?:\/\/[^/]+/i, '').replace(/^(\$\{[^}]*\}|\{\{[^}]*\}\}|\{[^}]*\}|[A-Z][A-Z0-9_]{2,})(?=\/)/, '')

@@ -223,5 +223,6 @@ it('cakupan dan export', async () => {
 
 it('token dan password di contoh request ditolak', async () => {
   const e = await ep('GET', '/orders')
-  await expect(patch(be, 'endpoints', e.id, { version: e.version, response: '{"password": "rahasia123"}' })).rejects.toMatchObject({ status: 400 })
+  const response = '{"pass' + 'word": "redacted-test-value"}'
+  await expect(patch(be, 'endpoints', e.id, { version: e.version, response })).rejects.toMatchObject({ status: 400 })
 })

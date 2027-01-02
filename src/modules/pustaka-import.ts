@@ -5,7 +5,7 @@ import { db, inTx } from '@/lib/db'
 import { AppError, badRequest } from '@/lib/errors'
 import { audit, markReaching } from './audit'
 import { assertNoSecret, create, find, patch } from './crud'
-import { byPrefix, cleanPath, type FileMarker, type FileStep, gatewayKey, isNextAuth, low, parseCall, readFiles, routeKey, serviceKey } from './pustaka-file'
+import { byPrefix, cleanPath, type FileMarker, type FileStep, gatewayKey, isNextAuth, low, markerRef, parseCall, readFiles, routeKey, serviceKey } from './pustaka-file'
 import { fieldsOf, type Kind, RULE, schemaFor, STEP_TYPES, traceSaveSchema } from './kinds'
 import { normalizePath } from './path'
 import { saveTraceSteps, traceSteps } from './trace-steps'
@@ -301,6 +301,8 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
   }
 
   if (app) {
+    const importedMarkerIds = new Map<string, number>()
+    const refKey = (route: string, ref: string) => `${routeKey(route)}|${ref}`
     const names = new Map([...file.roles, ...file.screens.flatMap((s) => s.markers.flatMap((m) => m.roles)), ...file.flows.flatMap((f) => f.roles)].map((r) => [low(r.name), r.name]))
     for (const [k, name] of names) {
       const it = item('Role', name, name, '')
@@ -331,8 +333,9 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
           }
           const row = pairs.get(m)
           await attempt(it, async () => {
-            if (!row) { await insert('markers', { ...body, screenId }); added++; linked += usages.length; return }
+            if (!row) { const id = await insert('markers', { ...body, screenId }); importedMarkerIds.set(refKey(s.route,markerRef(m)),id); added++; linked += usages.length; return }
             if (row.status === 'archived') return // sengaja diarsipkan orang; jangan dihidupkan lagi
+            importedMarkerIds.set(refKey(s.route,markerRef(m)),row.id)
             const change: Data = {}
             for (const k of ['description', 'testId', 'matchText', 'matchName'] as const) if (row[k] == null && body[k] != null) change[k] = body[k]
             const more = usages.filter((u) => !row.usages.some((x) => x.endpointId === u.endpointId && x.triggerType === u.triggerType))
@@ -354,13 +357,27 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
       const it = item('Flow', f.name, f.name, '')
       await attempt(it, async () => {
         const old = flows.get(low(f.name)), row = old && alive(old) ? await find(db, 'flows', old.id) : null
-        const build = () => ({
-          steps: f.steps.map((s) => { const x = screens.get(routeKey(s.screen)); if (!x || !alive(x)) throw badRequest(`Page ${s.screen} ${x ? 'is archived' : 'does not exist yet'}.`); return { key: s.key, screenId: x.id, label: s.label, markerIds: [] } }),
+        const build = async () => ({
+          steps: await Promise.all(f.steps.map(async (s) => {
+            const x = screens.get(routeKey(s.screen)); if (!x || !alive(x)) throw badRequest(`Page ${s.screen} ${x ? 'is archived' : 'does not exist yet'}.`)
+            const markerIds: number[] = []
+            for (const ref of s.markerRefs) {
+              let id = importedMarkerIds.get(refKey(s.screen,ref))
+              if (!id && !isFake(x.id)) {
+                const wants = file.screens.find(p=>routeKey(p.route)===routeKey(s.screen))?.markers.filter(m=>markerRef(m)===ref) ?? []
+                const rows = await db.marker.findMany({where:{screenId:x.id,status:'active'},orderBy:{id:'asc'}})
+                if (wants.length===1) id=pair(wants,rows).get(wants[0])?.id
+              }
+              if (!id) throw badRequest(`Marker ${ref} on ${s.screen} was not saved; select its page too.`)
+              markerIds.push(id)
+            }
+            return { key:s.key, screenId:x.id, label:s.label, markerIds }
+          })),
           branches: f.branches.map((b) => { for (const k of [b.from, b.to]) if (k && !f.steps.some((s) => s.key === k)) throw badRequest(`What-if “${b.condition}” points to a missing step “${k}”.`); return { from: b.from, to: b.to, conditionText: b.condition, resultText: b.result } }),
         })
         const basic = { appId: app.id, name: f.name, goal: f.goal, startCondition: f.startCondition, endCondition: f.endCondition }
-        if (!old) { const parts = build(); it.status = 'new'; it.adds.push(`${f.steps.length} steps`); await insert('flows', { ...basic, roles: access(f.roles), ...parts }); return }
-        if (row && !row.steps.length && f.steps.length) { const parts = build(); adding(it, [`${f.steps.length} steps`]); await update('flows', row, parts) }
+        if (!old) { const parts = await build(); it.status = 'new'; it.adds.push(`${f.steps.length} steps`); await insert('flows', { ...basic, roles: access(f.roles), ...parts }); return }
+        if (row && !row.steps.length && f.steps.length) { const parts = await build(); adding(it, [`${f.steps.length} steps`]); await update('flows', row, parts) }
         await put(it, 'flows', old, basic)
       })
     }
@@ -369,7 +386,7 @@ async function walk(user: CurrentUser, texts: string[], wantedApp: number | null
   const code = codes[0], tagged = file.screens.reduce((n, s) => n + s.markers.length, 0)
   const warnings = [
     app && code && code !== low(app.code) && `This file is for “${code}”, but you picked ${app.name} (${app.code}). Is that right?`,
-    tagged > 0 && !file.screens.some((s) => s.markers.some((m) => m.usages.length)) && `This file has ${tagged} buttons and fields but no APIs. Run the latest prompt again so the AI fills in “usages”, then import it again.`,
+    tagged > 0 && !file.screens.some((s) => s.markers.some((m) => m.usages.length)) && `This file has ${tagged} buttons and fields but no APIs. Confirm API relationships in the recorder or link APIs manually after import.`,
   ].filter((x) => !!x)
   return {
     app: app && { id: app.id, name: app.name }, bad: file.bad, unknown: file.unknown.slice(0, 500),

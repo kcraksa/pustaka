@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Pustaka Recorder",
+  "version": "0.1.0",
+  "description": "Record staging workflows for review in Pustaka, without AI or a remote service.",
+  "permissions": ["activeTab", "scripting", "debugger", "storage"],
+  "action": { "default_popup": "popup.html", "default_title": "Pustaka Recorder" },
+  "background": { "service_worker": "worker.js" }
+}
