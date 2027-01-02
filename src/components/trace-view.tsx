@@ -1,5 +1,7 @@
 'use client'
 import Link from 'next/link'
+import { useState } from 'react'
+import { ListTree, Workflow } from 'lucide-react'
 import type { Trace, TraceNode } from '@/modules/graph'
 import { type DEdge, Diagram, type DNode } from './diagram'
 
@@ -38,15 +40,19 @@ export function flatten(items: TraceItem[]) {
   return { nodes: [...nodes.values()], edges: [...edges.values()], byKey }
 }
 
-export function TraceView({ items, selected, onSelect }: { items: TraceItem[]; selected?: string; onSelect: (id: string) => void }) {
+/** Accessible linear view preserves the graph hierarchy without forcing readers to zoom a diagram. */
+export function TraceView({ items, selected, onSelect, initialMode = "list" }: { items: TraceItem[]; selected?: string; onSelect: (id: string) => void; initialMode?: "list" | "diagram" }) {
+  const [mode,setMode]=useState<'list'|'diagram'>(initialMode)
   const { nodes, edges } = flatten(items)
-  return (
-    <>
-      {items.some((i) => i.trace.truncated) && <p className="msg" style={{ margin: '.75rem' }}>Too long to show in full.</p>}
-      <div className="legend">{[['screen', 'Page'], ['api', 'API'], ['rule', 'Rule'], ['data', 'Table'], ['event', 'Event']].filter(([t]) => nodes.some((n) => n.tone === t)).map(([t, l]) => <span key={t} data-tone={t}><i />{l}</span>)}{nodes.some((n) => n.behind) && <span><i className="line" />Background: the user does not wait</span>}</div>
-      <Diagram nodes={nodes} edges={edges} selected={selected} onSelect={onSelect} label="Behind the scenes" />
-    </>
-  )
+  const render=(n:TraceNode,owner:string,depth=0):React.ReactNode=>{
+    const id=`${owner}${n.key}`
+    return <li key={id} className="trace-list-node" data-tone={TONE[n.kind]}><button type="button" className="trace-list-row" aria-pressed={selected===id} onClick={()=>onSelect(id)}><span className="trace-dot"/><span className="trace-list-text"><span className="trace-list-kind">{KIND[n.kind]}{n.service?` · ${n.service}`:''}{n.behind?' · Background':''}</span><strong>{n.title}</strong>{n.sub&&n.sub!=='Rule'&&n.sub!=='External system'&&n.sub!==n.title&&<code>{n.sub}</code>}{n.stop&&<small>{STOP[n.stop]}</small>}</span><span className="trace-expand">Details</span></button>{selected===id&&<div className="trace-inline-detail"><NodeDetail n={n}/></div>}{n.children.length>0&&<ol className={depth<5?'trace-children':'trace-children flat'}>{n.children.map(c=>render(c,owner,depth+1))}</ol>}</li>
+  }
+  return <>
+    <div className="reader-trace-toolbar"><div className="row" aria-label="Trace view"><button className={mode==='list'?'trace-mode active':'trace-mode'} type="button" aria-pressed={mode==='list'} onClick={()=>setMode('list')}><ListTree size={16}/>Sequence</button><button className={mode==='diagram'?'trace-mode active':'trace-mode'} type="button" aria-pressed={mode==='diagram'} onClick={()=>setMode('diagram')}><Workflow size={16}/>Diagram</button></div><span className="quiet small">{nodes.length} linked nodes</span></div>
+    {items.some(i=>i.trace.truncated)&&<p className="msg" style={{margin:'.75rem'}}>Too long to show in full.</p>}
+    {mode==='list'?<div className="trace-sequence">{items.map(it=><section key={it.id} className="trace-source">{it.from&&<button type="button" className="trace-source-label" onClick={()=>onSelect(it.id)}>{it.from.title}<span className="quiet small">{it.from.sub}</span></button>}<ol>{render(it.trace.root,it.id)}</ol></section>)}</div>:<><div className="legend">{[['screen','Page'],['api','API'],['rule','Rule'],['data','Table'],['event','Event']].filter(([t])=>nodes.some(n=>n.tone===t)).map(([t,l])=><span key={t} data-tone={t}><i/>{l}</span>)}{nodes.some(n=>n.behind)&&<span><i className="line"/>Background: the user does not wait</span>}</div><Diagram nodes={nodes} edges={edges} selected={selected} onSelect={onSelect} label="Behind the scenes"/></>}
+  </>
 }
 
 export function NodeDetail({ n }: { n: TraceNode }) {

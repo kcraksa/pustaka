@@ -194,3 +194,23 @@ Admin pertama diambil dari `ADMIN_OIDS`. Pemeriksaan pod: `/healthz` (proses hid
 | Daftar user lokal kosong | Jalankan `pnpm db:seed` |
 | "Chrome was not found" | Pasang Chrome di komputer yang menjalankan Pustaka, atau unggah gambarnya |
 | Tes integrasi gagal terhubung | Jalankan `docker compose up -d --wait` dan buat database `kamus_test` |
+
+## Record a flow (tanpa AI)
+
+Mulai dari **Record a flow** di menu Pustaka. Recorder mendukung Chrome/Chromium desktop; extension belum didistribusikan di Chrome Web Store.
+
+1. Admin mendaftarkan app dan alamat staging; pastikan user punya hak editor.
+2. Clone repository Pustaka, buka `chrome://extensions`, nyalakan Developer mode, pilih **Load unpacked**, lalu pilih folder `recorder-extension/`.
+3. Buka aplikasi staging dalam satu tab, klik ikon extension, isi nama flow, konfirmasi bahwa data yang dipakai adalah data dummy, lalu **Start recording**. Chrome menampilkan pemberitahuan debugging; izin `debugger` hanya dipakai untuk network metadata dan screenshot pada tab yang dipilih. Opsi screenshot bisa dinyalakan jika halaman hanya memuat data uji.
+4. Lakukan pekerjaan seperti biasa. Popup bisa dibuka lagi untuk Pause, Resume, Stop, dan Discard. Recorder berhenti bila meninggalkan origin staging, debugger terputus, atau batas aktivitas tercapai. Setelah Stop, pilih **Export recording**.
+5. Di Pustaka, pilih app dengan origin yang sama dan impor `pustaka-recording.json`. Koreksi nama flow dan timeline, pilih endpoint yang akan dicatat, konfirmasi hubungan API dengan aksi, dan pilih screenshot yang aman. Preview lalu **Publish draft**.
+
+Pustaka menyimpan ulang satu marker untuk elemen yang berulang, tetapi menjaga urutan langkah terpilih, bahkan jika beberapa langkah berada di halaman yang sama. Klik berulang sangat cepat tanpa request teramati diusulkan sebagai duplikat (bisa dipulihkan). Field, navigasi, dan aktivitas dengan request tidak dihapus otomatis. Detour dan retry harus diputuskan editor; kedekatan waktu tidak membuktikan hubungan sebab-akibat. Backend rules, tabel, role, dan event belum dapat disimpulkan dari recorder; gunakan import OpenAPI, dokumentasi backend atau editor yang sudah ada.
+
+Ekspor lokal tidak menyimpan isi field, request/response body, header, cookie, atau query string. Label elemen, URL path, dan screenshot tetap bisa memuat data sensitif: gunakan staging dengan data dummy, periksa file sebelum upload, dan hapus file lokal ketika selesai. Sesi extension disimpan di `chrome.storage.session` (hilang saat browser ditutup/extension dimuat ulang); tidak ada pengiriman otomatis ke Pustaka. Hanya screenshot yang dipilih dan dokumen yang dikonfirmasi dikirim. Screenshot pertama per halaman memakai pencocokan elemen yang sudah ada; screenshot lama tidak ditimpa. Flow hasil impor berstatus Draft. Nama flow yang sudah ada tidak menimpa langkah lama.
+
+Batas per sesi: 350 aktivitas, 700 request fetch/XHR, delapan screenshot viewport opsional. Saat ini satu flow Pustaka maksimal 100 langkah terpilih; bagi rekaman panjang menjadi beberapa flow atau buang aktivitas yang tidak relevan. Tab lain, iframe, WebSocket, dan request sebelum recording dimulai tidak menjadi bagian dari rekaman. Recorder adalah observasi, bukan inventaris lengkap semua dependensi aplikasi.
+
+### Reading documentation
+
+The Flows catalog supports searching by flow, goal, application or module. The walkthrough shows ordered steps, screenshots, placed and unplaced markers, and marker details. Use **Previous / Next step** or the steps list to navigate; role filters and shared step/marker/node links still work. **Behind the scenes** defaults to a readable hierarchy of the documented API trace (not a timing log), with **Diagram** available for visual relationships. Use **All APIs in step** to inspect the entire step instead of the selected marker. Page and API catalogs have their own search, and API pages link directly to process, usage, contract and cURL sections.

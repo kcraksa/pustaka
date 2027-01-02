@@ -24,7 +24,7 @@ export function SideNav({ admin, editor, apps, app }: { admin: boolean; editor: 
       {open && <button type="button" className="scrim" aria-label="Close menu" onClick={() => setOpenAt(undefined)} />}
       <aside className={`side-nav${open ? ' open' : ''}`}>
         <Brand />
-        {editor && <Link className="btn primary" href="/isi"><Plus size={16} />Add page</Link>}
+        {editor && <><Link className="btn primary" href="/recordings"><Route size={16} />Record a flow</Link><Link className="btn" href="/isi"><Plus size={16} />Add page</Link></>}
         {apps.length > 1 && <AppSwitch apps={apps} value={app} />}
         <nav aria-label="Main">
           <div>{MAIN.map(link)}</div>

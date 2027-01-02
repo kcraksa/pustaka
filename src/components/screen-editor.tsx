@@ -9,7 +9,7 @@ import { send } from './api'
 import { Picker, RoleInputs, type RoleAccess } from './form'
 import { MarkerDetail, type MarkerView } from './marker-detail'
 import { MarkList, Shot, type Mark, type Pos } from './shot'
-import { TraceView } from './trace-view'
+import { flatten, NodeDetail, TraceView } from './trace-view'
 import { ArchiveButton, Problem, useAction } from './ui'
 
 export type EditMarker = {
@@ -79,14 +79,15 @@ export function ScreenEditor({ screen, current, review, older, markers, views, t
   const [saved, setSaved] = useState('')
   const [hints, setHints] = useState<Found[]>([])
   const [showHints, setShowHints] = useState(true)
-  const [selected, setSelected] = useState<number | undefined>(Number(q.get('marker')) || undefined)
+  const [selected, setSelected] = useState<number | undefined>(Number(q.get('marker')) || (!guide && q.get('edit') !== '1' && !review ? current?.marks[0]?.id ?? (Number(Object.keys(views)[0]) || undefined) : undefined))
+  const [traceId, setTraceId] = useState<string>()
   const [fresh, setFresh] = useState<(Pos & { shape: 'area' | 'point'; hint?: Found }) | null>(null)
   const [moved, setMoved] = useState<Record<number, Pos>>({})
   const [oldId, setOldId] = useState<number>()
   const { run, error, busy } = useAction()
 
   const work = canEdit && (review || editing) ? (review ?? current) : null
-  const select = (id?: number) => { setSaved(''); setSelected(id); setFresh(null); const p = new URLSearchParams(q); if (id) p.set('marker', String(id)); else p.delete('marker'); window.history.replaceState(null, '', `?${p}`) }
+  const select = (id?: number) => { setSaved(''); setTraceId(undefined); setSelected(id); setFresh(null); const p = new URLSearchParams(q); if (id) p.set('marker', String(id)); else p.delete('marker'); window.history.replaceState(null, '', `?${p}`) }
   const workId = work?.id
   useEffect(() => { try { setHints(workId ? JSON.parse(sessionStorage.getItem(hintKey(workId)) ?? '[]') : []) } catch { setHints([]) } }, [workId])
   const marksOf = (v: Version) => (v === work ? v.marks.map((m) => ({ ...m, ...moved[m.id] })) : v.marks)
@@ -111,6 +112,9 @@ export function ScreenEditor({ screen, current, review, older, markers, views, t
   const unconfirmed = review?.marks.filter((m) => m.notFound).length ?? 0
   const shownVersion = old ?? current
   const viewed = !work && selected ? views[selected] : undefined
+  const reading = !work && !guide && !review
+  const traceItems = viewed?.usages.filter(u=>traces[u.endpointId]).map((u,i)=>({id:`u${i}`,from:{title:viewed.label,sub:screen.name},trace:traces[u.endpointId]})) ?? []
+  const traceNode = traceId ? flatten(traceItems).byKey.get(traceId) : undefined
   return (
     <>
       {canEdit && current && guide !== 'shot' && <div className="row">
@@ -127,9 +131,9 @@ export function ScreenEditor({ screen, current, review, older, markers, views, t
         <Problem error={error} />
       </div>}
 
-      {(current || review || loose.length > 0) && <div className="cols">
+      {(current || review || loose.length > 0) && <div className={reading ? "cols reader-page-mode" : "cols"}>
         <div className="stack">
-          {loose.length > 0 && <section className="card stack" aria-label="Not placed yet"><h3 style={{ margin: 0 }}>Not placed yet ({loose.length})</h3>
+          {!reading && loose.length > 0 && <section className="card stack" aria-label="Not placed yet"><h3 style={{ margin: 0 }}>Not placed yet ({loose.length})</h3>
             <p className="small quiet" style={{ margin: 0 }}>{work ? 'Pick one, then click its place on the image.' : current || review ? 'Click Edit markers to place them.' : 'Add a screenshot to place them.'}</p>
             <ul className="marks">{loose.map((m) => <li key={m.id}><button type="button" aria-pressed={m.id === selected} onClick={() => select(m.id)}>{m.label}</button></li>)}</ul></section>}
           {review && canEdit ? <>
@@ -137,9 +141,9 @@ export function ScreenEditor({ screen, current, review, older, markers, views, t
               <div><h3>Version {current?.versionNo}, in use</h3>{current && shot(current, false)}</div>
               <div><h3>Version {review.versionNo}, new</h3>{shot(review, true)}</div>
             </div>
-          </> : shownVersion && shot(shownVersion, !!work)}
+          </> : shownVersion && (reading ? <div className="reader-viewport">{shot(shownVersion,false)}</div> : shot(shownVersion, !!work))}
           {work && <p className="small quiet" style={{ margin: 0 }}>{hints.length > 0 ? 'Click a dashed box to mark it, or draw your own.' : 'Draw a box over a button or field.'} {hints.length > 0 && <><button type="button" className="link" onClick={() => setShowHints(!showHints)}>{showHints ? 'Hide suggestions' : 'Show suggestions'}</button> · </>} <button type="button" className="link" onClick={() => { setSelected(undefined); setFresh({ x: 40, y: 40, w: 20, h: 10, shape: 'area' }) }}>Add without drawing</button></p>}
-          <MarkList marks={work ? workMarks : shownVersion ? marksOf(shownVersion) : []} selected={selected} onSelect={select} />
+          {reading ? <section className="reader-marker-list"><h3>Buttons & fields</h3>{[...(shownVersion?.marks??[]).map(m=>({id:m.id,n:m.n,label:m.label,placed:true})),...Object.values(markers).filter(m=>m.id!==undefined&&!m.leaving&&!shownVersion?.marks.some(x=>x.id===m.id)).map(m=>({id:m.id!,n:null,label:m.label,placed:false}))].map(m=><button type="button" className="reader-marker" key={m.id} aria-pressed={m.id===selected} onClick={()=>select(m.id)}><span className="reader-marker-number">{m.n??'–'}</span><span><strong>{m.label}</strong><small>{views[m.id]?MARKER_KINDS[views[m.id].kind]:''}{!m.placed?' · Not placed':''}</small></span><span className="quiet small">{views[m.id]?.usages.length??0} APIs</span></button>)}</section> : <MarkList marks={work ? workMarks : shownVersion ? marksOf(shownVersion) : []} selected={selected} onSelect={select} />}
           {!work && older.length > 0 && <label className="row small"><span>Version</span><select value={oldId ?? ''} onChange={(e) => setOldId(Number(e.target.value) || undefined)}><option value="">{current?.versionNo} (in use)</option>{older.map((v) => <option key={v.id} value={v.id}>{v.versionNo}, {v.createdAt}</option>)}</select></label>}
         </div>
         <aside className="card follow">
@@ -161,7 +165,7 @@ export function ScreenEditor({ screen, current, review, older, markers, views, t
         </aside>
       </div>}
       {viewed && viewed.usages.length > 0 && <section className="panel" aria-label="Behind the scenes"><header><h2>Behind the scenes: {viewed.label}</h2></header>
-        <TraceView items={viewed.usages.filter((u) => traces[u.endpointId]).map((u, i) => ({ id: `u${i}`, from: { title: viewed.label, sub: screen.name }, trace: traces[u.endpointId] }))} onSelect={(id) => { const n = id.match(/\/E(\d+)$/); if (n) router.push(`/endpoints/${n[1]}`) }} /></section>}
+        <TraceView items={traceItems} selected={traceId} onSelect={setTraceId} />{traceNode && <div className="reader-full-detail"><h3>{traceNode.title}</h3><NodeDetail n={traceNode}/></div>}</section>}
     </>
   )
 }
